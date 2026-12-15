@@ -1,0 +1,43 @@
+name: IPO tracker background sync
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Calendar and history
+        continue-on-error: true
+        run: curl -sS --max-time 100 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=calendar"
+      - name: India open and forthcoming issues
+        continue-on-error: true
+        run: curl -sS --max-time 70 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=india"
+      - name: IPO news
+        run: curl -sS --max-time 100 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=news"
+
+  heartbeat:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refresh heartbeat about every 20 days
+        run: |
+          last=$(git log -1 --format=%ct -- heartbeat.txt 2>/dev/null || echo 0)
+          now=$(date +%s)
+          if [ $((now - last)) -gt 1728000 ]; then
+            date -u +"%Y-%m-%dT%H:%M:%SZ" > heartbeat.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add heartbeat.txt
+            git commit -m "chore: heartbeat keeps the scheduled sync active"
+            git push
+          fi
