@@ -1,11 +1,13 @@
 name: IPO tracker background sync
 
-# Runs every 10 minutes. The sync stages start only after the live site reports the
-# low-write sync code ("lowWrite":true in /api/ipo?view=sync). Until then each run
-# checks the status once and skips the collection steps.
+# Runs every 10 minutes at minutes 07, 17, 27, 37, 47 and 57 (off the top of the
+# hour, where GitHub drops or delays scheduled runs most). The sync stages start
+# only after the live site reports the low-write sync code ("lowWrite":true in
+# /api/ipo?view=sync). Until then each run checks the status once and skips the
+# collection steps.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "7-57/10 * * * *"
   workflow_dispatch:
 
 permissions: {}
