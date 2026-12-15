@@ -1,10 +1,11 @@
 name: IPO tracker background sync
 
-# PAUSED: the schedule is off until the low-write sync code is deployed.
-# To turn it back on, restore the two lines under `on:` below.
+# Runs every 10 minutes. The sync stages start only after the live site reports the
+# low-write sync code ("lowWrite":true in /api/ipo?view=sync). Until then each run
+# checks the status once and skips the collection steps.
 on:
-  # schedule:
-  #   - cron: "*/10 * * * *"
+  schedule:
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -14,13 +15,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
+      - name: Check for the low-write sync code on the live site
+        id: gate
+        run: |
+          body=$(curl -sS --max-time 30 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=sync" || true)
+          if printf '%s' "$body" | grep -q '"lowWrite":true'; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "The live site does not run the low-write sync code yet. Skipping the collection steps."
+          fi
       - name: Calendar and history
+        if: steps.gate.outputs.ready == 'true'
         continue-on-error: true
         run: curl -sS --max-time 100 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=calendar"
       - name: India open and forthcoming issues
+        if: steps.gate.outputs.ready == 'true'
         continue-on-error: true
         run: curl -sS --max-time 70 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=india"
       - name: IPO news
+        if: steps.gate.outputs.ready == 'true'
         run: curl -sS --max-time 100 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=news"
 
   heartbeat:
