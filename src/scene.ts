@@ -24,7 +24,6 @@ const ZONES: Keyframe[] = [
   { pos: new THREE.Vector3(-31.3, 1.8, 3.4), target: new THREE.Vector3(-27.8, 1.5, -2.4) }, // strategy
   { pos: new THREE.Vector3(0, 1.86, -31.4), target: new THREE.Vector3(0, 1.5, -36.2) }, // indicators
   { pos: new THREE.Vector3(31.7, 1.78, -31.2), target: new THREE.Vector3(27.6, 1.45, -36) }, // market
-  { pos: new THREE.Vector3(4.4, 1.95, -67.2), target: new THREE.Vector3(0, 1.5, -72) }, // performance
   { pos: new THREE.Vector3(-24.6, 1.72, -31), target: new THREE.Vector3(-27.8, 1.42, -36) }, // journal
   { pos: new THREE.Vector3(0, 2.2, -101), target: new THREE.Vector3(0, 1.6, -107) }, // global
   { pos: new THREE.Vector3(28.4, 1.8, -67.1), target: new THREE.Vector3(27.8, 1.55, -72) }, // about
@@ -863,45 +862,6 @@ export function createStudio(host: HTMLElement, opts: { onMonitorClick: (id: Mon
   );
   mVolumes.position.set(28, 0, -38.6);
   scene.add(mVolumes);
-
-  /* ---- performance lab ---- */
-  floorPatch(0, -72, 12, 14, 0x070909);
-  wall(0, -79, 12);
-  const perfGlow = new THREE.PointLight(0xffffff, 2, 12, 2);
-  perfGlow.position.set(0, 2.4, -71);
-  scene.add(perfGlow);
-
-  const perfFrame = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.2, 2.2),
-    new THREE.MeshBasicMaterial({
-      map: canvasTexture(1400, 740, (ctx) => {
-        ctx.fillStyle = "#050707";
-        ctx.fillRect(0, 0, 1400, 740);
-        ctx.strokeStyle = "rgba(191,197,202,0.2)";
-        ctx.setLineDash([6, 8]);
-        ctx.strokeRect(10, 10, 1380, 720);
-        ctx.setLineDash([]);
-        ctx.strokeStyle = "rgba(191,197,202,0.08)";
-        for (let i = 1; i < 8; i++) {
-          ctx.beginPath();
-          ctx.moveTo(10, (740 / 8) * i);
-          ctx.lineTo(1390, (740 / 8) * i);
-          ctx.stroke();
-        }
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "600 44px 'Space Grotesk', system-ui, sans-serif";
-        ctx.fillText("AWAITING VERIFIED REPORT", 90, 330);
-        ctx.fillStyle = "#7d868a";
-        ctx.font = "400 20px 'JetBrains Mono', monospace";
-        ctx.fillText("NO PERFORMANCE IS CLAIMED WITHOUT AN IMPORTED, VALIDATED REPORT", 90, 374);
-        ctx.fillStyle = "#00e676";
-        ctx.font = "500 18px 'JetBrains Mono', monospace";
-        ctx.fillText("PERFORMANCE LAB · EMPTY STATE", 90, 640);
-      }),
-    }),
-  );
-  perfFrame.position.set(0, 1.9, -76.6);
-  scene.add(perfFrame);
 
   /* ---- journal archive ---- */
   floorPatch(-28, -36, 12, 14, 0x070909);

@@ -16,7 +16,7 @@ Freebuff Sites (current live host) and can run on your own Cloudflare account.
 | IPO database layer and sync (D1) | `worker.js` (`IPO_*`, `sync*`) | Working source, low-write |
 | Background sync runner (independent jobs) | `sync/` | New, tested |
 | Database schema reference | `database/schema.sql` | Read-safe, no destructive SQL |
-| Tests | `tests/` | 25 tests, all executed and passing |
+| Tests | `tests/` | Worker, sync and Economic Intelligence tests |
 | GitHub Actions (CI + scheduled sync) | `.github/workflows/` | Configured |
 | Documentation | `docs/` | Included |
 | Hosting config | `sites.manifest.json` (Freebuff), `wrangler.toml` (Cloudflare) | Included |
@@ -41,6 +41,7 @@ Node 20 or newer is required. `npm test` uses Node's built-in `node:sqlite`.
 
 - [docs/AUDIT.md](docs/AUDIT.md) — what existed, what was missing, what was found in the write audit
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — modules, directories and data flow
+- [docs/ECONOMIC_INTELLIGENCE.md](docs/ECONOMIC_INTELLIGENCE.md) — verified live panel behaviour and known limits
 - [docs/SYNC.md](docs/SYNC.md) — independent sync jobs, write budget, dry-run, locks, health
 - [docs/API.md](docs/API.md) — public and private endpoints
 - [docs/SECURITY.md](docs/SECURITY.md) — credentials, signing, rate limits

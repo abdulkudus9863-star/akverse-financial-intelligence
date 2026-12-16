@@ -42,18 +42,18 @@ GitHub Actions (cron every 10 min)  ──  one job per module, own concurrency 
 | `src/global.ts`, `src/globalData.ts` | Global Earth mode, markets, sessions, centres, news, calendar wiring |
 | `src/historical.ts`, `src/historicalData.ts` | Historical Economic Earth |
 | `src/ipo.ts`, `src/ipo.css` | Global IPO Intelligence |
-| `src/ecoIntel.ts`, `src/eco.css` | Global Economic Intelligence panel (shared by live and historical modes) |
+| `src/ecoIntel.ts`, `src/eco.css` | Global Economic Intelligence panel: TradingView calendar, actuals, countdowns, 11 zones, 60-second refresh (shared by live and historical modes). See `docs/ECONOMIC_INTELLIGENCE.md` for known limits |
 | `src/providers.ts` | Typed HTTP client for the read APIs |
 | `src/ui.ts`, `src/market.ts`, `src/chart.ts`, `src/content.ts`, `src/sniperSource.ts`, `src/indicators.ts`, `src/styles.css` | Studio UI, charts, research content |
 | `public/` | Static assets: Earth textures (`public/earth`), countries GeoJSON (`public/geo`), images, favicon |
 | `worker.js` | Site Worker: assets + APIs + D1 sync engine |
 | `sync/` | Node sync runner, libraries and job definitions (no npm dependencies) |
-| `tests/` | Worker tests (in-memory SQLite D1 shim) and sync library tests |
+| `tests/` | Worker tests (in-memory SQLite D1 shim), sync library tests and Economic Intelligence tests |
 | `database/schema.sql` | Schema reference, `IF NOT EXISTS` only |
 | `sites.manifest.json` | Freebuff Sites manifest (entry `worker.js`, assets `dist/`) |
 | `wrangler.toml` | Optional independent Cloudflare Workers deployment |
 | `.github/workflows/` | `ci.yml` (typecheck/build/tests), `ipo-sync.yml` (scheduled data collection) |
-| `docs/` | Audit, architecture, sync, API, security, deployment |
+| `docs/` | Audit, architecture, economic intelligence, sync, API, security, deployment |
 
 ## Notes on the missing modules
 

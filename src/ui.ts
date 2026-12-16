@@ -799,14 +799,14 @@ function strategyMonitor(host: HTMLElement): () => void {
 function researchMonitor(host: HTMLElement): () => void {
   host.innerHTML = `
     <div class="m-top">
-      <div><span class="m-title">QUANTITATIVE RESEARCH</span> <span style="color:#5c6662">/ BACKTEST WORKSPACE</span></div>
-      <div style="color:#5c6662;font-size:12px">EMPTY STATE</div>
+      <div><span class="m-title">QUANTITATIVE RESEARCH</span> <span style="color:#5c6662">/ MARKET ANALYTICS</span></div>
+      <div style="color:#5c6662;font-size:12px">READY</div>
     </div>
     <div class="m-body"><canvas data-canvas width="1280" height="600"></canvas></div>
     <div class="m-stats">
-      <span>VERIFIED REPORT <b style="color:#ffb74d">NONE</b></span>
-      <span>EQUITY CURVE <b>—</b></span>
-      <span>DRAWDOWN <b>—</b></span>
+      <span>SOURCE <b>REAL MARKET DATA</b></span>
+      <span>INDICATORS <b>RSI · MACD · ATR</b></span>
+      <span>STATE <b>MARKET ANALYTICS</b></span>
     </div>`;
   const canvas = qs<HTMLCanvasElement>(host, "[data-canvas]");
   const ctx = canvas.getContext("2d");
@@ -831,13 +831,13 @@ function researchMonitor(host: HTMLElement): () => void {
     ctx.fillStyle = "#ffffff";
     ctx.font = "600 46px 'Space Grotesk', system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("AWAITING VERIFIED BACKTEST", 640, 290);
+    ctx.fillText("QUANTITATIVE RESEARCH", 640, 290);
     ctx.fillStyle = "#7d868a";
     ctx.font = "400 22px 'JetBrains Mono', monospace";
-    ctx.fillText("NO CURVE IS DRAWN WITHOUT AN IMPORTED REPORT", 640, 336);
+    ctx.fillText("OPEN THIS MONITOR TO VIEW CURRENT MARKET ANALYTICS", 640, 336);
     ctx.fillStyle = "#00e676";
     ctx.font = "500 18px 'JetBrains Mono', monospace";
-    ctx.fillText("PERFORMANCE LAB · CSV IMPORT READY", 640, 500);
+    ctx.fillText("MARKET ANALYTICS · REAL PROVIDER DATA", 640, 500);
     ctx.textAlign = "left";
   }
   return () => undefined;
@@ -1036,14 +1036,7 @@ function researchInspection(): InspectBuild {
       <span class="inspect-hint">INDICATOR PANEL</span>
     </div>
     <div class="chart-wrap inspect-chart" data-chart></div>
-    <p class="src-note" data-src></p>
-    <div class="inspect-empty">
-      <div>
-        <h3>NO VERIFIED BACKTEST</h3>
-        <p>Equity curves, drawdown and strategy statistics appear only after a verified report is imported. The panel above shows current market analytics.</p>
-      </div>
-      <button class="btn small" type="button" data-lab>OPEN PERFORMANCE LAB</button>
-    </div>`;
+    <p class="src-note" data-src></p>`;
   const chart = new MarketChart(qs<HTMLElement>(wrap, "[data-chart]"), { sub: "rsi", contrast: true });
   const title = qs<HTMLElement>(wrap, "[data-title]");
   const price = qs<HTMLElement>(wrap, "[data-price]");
@@ -1066,12 +1059,6 @@ function researchInspection(): InspectBuild {
       qsa(wrap, "[data-sub-btn]").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
       chart.setSub(sub);
     });
-  });
-  qs(wrap, "[data-lab]").addEventListener("click", () => {
-    closeActiveInspection?.();
-    window.setTimeout(() => {
-      document.getElementById("performance")?.scrollIntoView({ behavior: "smooth" });
-    }, 120);
   });
   return { node: wrap, cleanup: () => { unsub(); chart.destroy(); } };
 }
@@ -1505,67 +1492,12 @@ function marketSection(): string {
   </section>`;
 }
 
-function performanceSection(): string {
-  return `
-  <section class="section" id="performance" data-idx="5" aria-labelledby="performance-title">
-    <div class="section-inner">
-      <div class="panel">
-        <div class="eyebrow">05 / Performance lab</div>
-        <h2 class="section-title" id="performance-title">Measurement, <em>not marketing.</em></h2>
-        <p class="lede">
-          This lab shows nothing until a verified report is imported. Metrics are computed from the
-          file, never estimated.
-        </p>
-
-        <div class="metrics-grid" data-metrics></div>
-
-        <div data-empty>
-          <div class="empty-state">
-            <h3>${esc(STRATEGY.validation)}</h3>
-            <p>
-              No verified backtest report exists for this portfolio yet. Import a report with the
-              required columns and every figure below will be computed from that file. The site does
-              not invent returns, win rates or drawdowns.
-            </p>
-          </div>
-        </div>
-
-        <div data-report style="display:none;margin-top:18px">
-          <div class="grid-2">
-            <div class="equity-wrap"><canvas data-equity height="220"></canvas></div>
-            <div class="equity-wrap"><canvas data-dd height="220"></canvas></div>
-          </div>
-          <div class="src-note" data-report-note></div>
-        </div>
-
-        <div class="import-row">
-          <label class="btn small" style="cursor:pointer">
-            IMPORT CSV REPORT
-            <input type="file" accept=".csv,text/csv" data-file hidden />
-          </label>
-          <button class="btn small" type="button" data-template>DOWNLOAD TEMPLATE</button>
-          <input
-            class="chip"
-            data-capital
-            inputmode="decimal"
-            placeholder="STARTING CAPITAL (OPTIONAL)"
-            aria-label="Starting capital for return calculation"
-            style="padding:10px 12px;min-width:220px;background:none"
-          />
-          <button class="btn small" type="button" data-clear style="display:none">CLEAR REPORT</button>
-        </div>
-        <div class="import-msg" data-msg role="status" aria-live="polite"></div>
-      </div>
-    </div>
-  </section>`;
-}
-
 function journalSection(): string {
   return `
-  <section class="section" id="journal" data-idx="6" aria-labelledby="journal-title">
+  <section class="section" id="journal" data-idx="5" aria-labelledby="journal-title">
     <div class="section-inner">
       <div class="panel">
-        <div class="eyebrow">06 / Research journal</div>
+        <div class="eyebrow">05 / Research journal</div>
         <h2 class="section-title" id="journal-title">The archive of <em>honest work.</em></h2>
         <p class="lede">
           Selected public notes: experiments, mistakes and lessons. Private trading data and account
@@ -1580,10 +1512,10 @@ function journalSection(): string {
 
 function aboutSection(): string {
   return `
-  <section class="section" id="about" data-idx="8" aria-labelledby="about-title">
+  <section class="section" id="about" data-idx="7" aria-labelledby="about-title">
     <div class="section-inner">
       <div class="panel">
-        <div class="eyebrow">08 / About</div>
+        <div class="eyebrow">07 / About</div>
         <div class="about-wrap">
           <div>
             <h2 class="section-title" id="about-title">${ABOUT.heading.replace("CHARTS.", "<em>CHARTS.</em>")}</h2>
@@ -1708,15 +1640,8 @@ function drawIndicatorPreview(canvas: HTMLCanvasElement, seed: number): void {
 }
 
 /* ------------------------------------------------------------------ */
-/* performance report parsing                                          */
+/* indicator report parsing                                            */
 /* ------------------------------------------------------------------ */
-
-interface ParsedReport {
-  metrics: { label: string; value: string }[];
-  equity?: number[];
-  drawdown?: number[];
-  note: string;
-}
 
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
@@ -1746,138 +1671,6 @@ function parseCsv(text: string): string[][] {
   row.push(cell.trim());
   if (row.some((c) => c !== "")) rows.push(row);
   return rows;
-}
-
-function parseReport(text: string, capital: number): { ok: true; report: ParsedReport } | { ok: false; error: string } {
-  const rows = parseCsv(text);
-  if (rows.length < 2) return { ok: false, error: "The file is empty or has no data rows." };
-  const headers = rows[0].map((h) => h.toLowerCase().replace(/\s+/g, "_"));
-  const body = rows.slice(1);
-
-  if (headers.includes("metric") && headers.includes("value")) {
-    const mi = headers.indexOf("metric");
-    const vi = headers.indexOf("value");
-    const known: Record<string, string> = {
-      net_return: "Net return",
-      net_pnl: "Net P&L",
-      win_rate: "Win rate",
-      profit_factor: "Profit factor",
-      max_drawdown: "Max drawdown",
-      expectancy: "Expectancy",
-      sharpe: "Sharpe ratio",
-      total_trades: "Total trades",
-      long_trades: "Long trades",
-      short_trades: "Short trades",
-    };
-    const metrics: { label: string; value: string }[] = [];
-    for (const row of body) {
-      const key = (row[mi] ?? "").toLowerCase().replace(/\s+/g, "_");
-      const raw = row[vi] ?? "";
-      if (!raw) continue;
-      const num = Number(raw.replace(/[%,$]/g, ""));
-      if (!Number.isFinite(num)) {
-        return { ok: false, error: `Metric "${row[mi]}" has a non-numeric value: ${raw}` };
-      }
-      metrics.push({ label: known[key] ?? row[mi], value: raw });
-    }
-    if (metrics.length < 3) {
-      return { ok: false, error: "At least three recognised metrics are required." };
-    }
-    return {
-      ok: true,
-      report: { metrics, note: `Summary report imported · ${metrics.length} metrics · file-provided values` },
-    };
-  }
-
-  const hasTrades = ["date", "side", "pnl"].every((h) => headers.includes(h));
-  if (hasTrades) {
-    const di = headers.indexOf("date");
-    const si = headers.indexOf("side");
-    const pi = headers.indexOf("pnl");
-    const trades: { side: string; pnl: number; date: string }[] = [];
-    body.forEach((row, i) => {
-      const side = (row[si] ?? "").toLowerCase();
-      const pnl = Number((row[pi] ?? "").replace(/[$,]/g, ""));
-      if (!row[di]) throw new Error(`Row ${i + 2}: missing date.`);
-      if (side !== "long" && side !== "short") {
-        throw new Error(`Row ${i + 2}: side must be "long" or "short".`);
-      }
-      if (!Number.isFinite(pnl)) throw new Error(`Row ${i + 2}: pnl is not a number.`);
-      trades.push({ side, pnl, date: row[di] });
-    });
-    if (!trades.length) return { ok: false, error: "No valid trade rows found." };
-
-    let equity = 0;
-    const curve: number[] = [];
-    const dd: number[] = [];
-    let peak = 0;
-    let maxDd = 0;
-    let gp = 0;
-    let gl = 0;
-    let wins = 0;
-    let longs = 0;
-    let shorts = 0;
-    let longPnl = 0;
-    let shortPnl = 0;
-    for (const t of trades) {
-      equity += t.pnl;
-      curve.push(equity);
-      peak = Math.max(peak, equity);
-      const d = equity - peak;
-      dd.push(d);
-      maxDd = Math.min(maxDd, d);
-      if (t.pnl > 0) {
-        wins++;
-        gp += t.pnl;
-      } else if (t.pnl < 0) gl += Math.abs(t.pnl);
-      if (t.side === "long") {
-        longs++;
-        longPnl += t.pnl;
-      } else {
-        shorts++;
-        shortPnl += t.pnl;
-      }
-    }
-    const n = trades.length;
-    const mean = equity / n;
-    const variance = trades.reduce((a, t) => a + (t.pnl - mean) ** 2, 0) / Math.max(1, n - 1);
-    const sd = Math.sqrt(variance);
-    const sharpe = sd ? mean / sd : 0;
-    const pf = gl ? gp / gl : gp > 0 ? Infinity : 0;
-    const winRate = (wins / n) * 100;
-    const netPct = capital > 0 ? (equity / capital) * 100 : NaN;
-    const ddPct = capital > 0 ? (maxDd / capital) * 100 : NaN;
-
-    const metrics = [
-      { label: capital > 0 ? "Net return" : "Net P&L (report units)", value: capital > 0 ? `${netPct.toFixed(2)}%` : equity.toFixed(2) },
-      { label: "Win rate", value: `${winRate.toFixed(1)}%` },
-      { label: "Profit factor", value: Number.isFinite(pf) ? pf.toFixed(2) : "∞" },
-      {
-        label: "Max drawdown",
-        value: capital > 0 ? `${ddPct.toFixed(2)}%` : maxDd.toFixed(2),
-      },
-      { label: "Expectancy / trade", value: mean.toFixed(2) },
-      { label: "Sharpe (per trade, unannualised)", value: sharpe.toFixed(2) },
-      { label: "Total trades", value: String(n) },
-      { label: "Long / short", value: `${longs} / ${shorts}` },
-      { label: "Long P&L", value: longPnl.toFixed(2) },
-      { label: "Short P&L", value: shortPnl.toFixed(2) },
-    ];
-    return {
-      ok: true,
-      report: {
-        metrics,
-        equity: curve,
-        drawdown: dd,
-        note: `Trade report imported · ${n} trades computed from file${capital > 0 ? ` · capital ${capital}` : " · no capital supplied, P&L in report units"}`,
-      },
-    };
-  }
-
-  return {
-    ok: false,
-    error: "Unrecognised CSV. Expected headers: date,side,pnl — or metric,value.",
-  };
 }
 
 function drawSeries(canvas: HTMLCanvasElement, data: number[], color: string, fillDown: boolean): void {
@@ -1943,7 +1736,6 @@ export function buildUI(studio: StudioHandles | null): void {
     strategySection(),
     indicatorsSection(),
     marketSection(),
-    performanceSection(),
     journalSection(),
     globalSectionMarkup(),
     aboutSection(),
@@ -2336,103 +2128,6 @@ export function buildUI(studio: StudioHandles | null): void {
   };
   qs(sectionsHost, "#market [data-expand-market]").addEventListener("click", openMarketWorkspace);
 
-  /* ---------------- performance ---------------- */
-  const metricsHost = qs<HTMLElement>(sectionsHost, "#performance [data-metrics]");
-  const emptyHost = qs<HTMLElement>(sectionsHost, "#performance [data-empty]");
-  const reportHost = qs<HTMLElement>(sectionsHost, "#performance [data-report]");
-  const reportNote = qs<HTMLElement>(sectionsHost, "#performance [data-report-note]");
-  const msg = qs<HTMLElement>(sectionsHost, "#performance [data-msg]");
-  const fileInput = qs<HTMLInputElement>(sectionsHost, "#performance [data-file]");
-  const capitalInput = qs<HTMLInputElement>(sectionsHost, "#performance [data-capital]");
-  const clearBtn = qs<HTMLButtonElement>(sectionsHost, "#performance [data-clear]");
-
-  const emptyMetrics = [
-    "Net return",
-    "Win rate",
-    "Profit factor",
-    "Max drawdown",
-    "Expectancy",
-    "Sharpe ratio",
-    "Total trades",
-    "Long / short",
-  ];
-  const paintEmptyMetrics = () => {
-    metricsHost.innerHTML = emptyMetrics
-      .map((m) => `<div class="metric"><div class="label">${m}</div><div class="v na">—</div></div>`)
-      .join("");
-  };
-  paintEmptyMetrics();
-
-  const showReport = (report: ParsedReport) => {
-    metricsHost.innerHTML = report.metrics
-      .map((m) => `<div class="metric"><div class="label">${esc(m.label)}</div><div class="v">${esc(m.value)}</div></div>`)
-      .join("");
-    emptyHost.style.display = "none";
-    reportHost.style.display = report.equity ? "block" : "none";
-    reportNote.textContent = report.note;
-    clearBtn.style.display = "inline-flex";
-    if (report.equity) {
-      drawSeries(qs<HTMLCanvasElement>(sectionsHost, "#performance [data-equity]"), report.equity, "#00e676", false);
-      drawSeries(qs<HTMLCanvasElement>(sectionsHost, "#performance [data-dd]"), report.drawdown ?? [], "#ff5c5c", true);
-    }
-    msg.className = "import-msg ok";
-    msg.textContent = `REPORT ACCEPTED · ${report.note}`;
-  };
-
-  const resetReport = () => {
-    paintEmptyMetrics();
-    emptyHost.style.display = "block";
-    reportHost.style.display = "none";
-    clearBtn.style.display = "none";
-    msg.textContent = "";
-    msg.className = "import-msg";
-  };
-  clearBtn.addEventListener("click", resetReport);
-
-  fileInput.addEventListener("change", async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-    if (file.size > 2_000_000) {
-      msg.className = "import-msg err";
-      msg.textContent = "FILE REJECTED · maximum size is 2 MB.";
-      return;
-    }
-    try {
-      const text = await file.text();
-      const capital = Number(capitalInput.value.replace(/[^0-9.]/g, "")) || 0;
-      let result: ReturnType<typeof parseReport>;
-      try {
-        result = parseReport(text, capital);
-      } catch (err) {
-        result = { ok: false, error: (err as Error).message };
-      }
-      if (!result.ok) {
-        msg.className = "import-msg err";
-        msg.textContent = `REPORT REJECTED · ${result.error}`;
-        reportHost.style.display = "none";
-        return;
-      }
-      showReport(result.report);
-    } catch {
-      msg.className = "import-msg err";
-      msg.textContent = "REPORT REJECTED · the file could not be read.";
-    } finally {
-      fileInput.value = "";
-    }
-  });
-
-  qs(sectionsHost, "#performance [data-template]").addEventListener("click", () => {
-    const csv = "date,side,pnl\n2026-01-01,long,0\n";
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "akverse-report-template.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-    toast("TEMPLATE DOWNLOADED · REPLACE THE EXAMPLE ROW");
-  });
-
   /* ---------------- journal ---------------- */
   const filterHost = qs<HTMLElement>(sectionsHost, "#journal [data-filters]");
   const journalHost = qs<HTMLElement>(sectionsHost, "#journal [data-journal]");
@@ -2556,7 +2251,6 @@ function setupMobileNav(nav: HTMLElement, toggle: HTMLElement | null, scrim: HTM
     strategy: "more",
     indicators: "more",
     market: "markets",
-    performance: "more",
     journal: "more",
     about: "more",
   };

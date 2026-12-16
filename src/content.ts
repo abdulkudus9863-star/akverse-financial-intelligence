@@ -12,7 +12,6 @@ export type SectionId =
   | "strategy"
   | "indicators"
   | "market"
-  | "performance"
   | "journal"
   | "about"
   | "global";
@@ -23,10 +22,9 @@ export const SECTIONS: { id: SectionId; label: string; index: string; title: str
   { id: "strategy", label: "Strategy Lab", index: "02", title: "Strategy Lab", camera: "LAB" },
   { id: "indicators", label: "Indicators", index: "03", title: "Indicator Lab", camera: "RESEARCH" },
   { id: "market", label: "Market Studio", index: "04", title: "Market Studio", camera: "TERMINAL" },
-  { id: "performance", label: "Performance", index: "05", title: "Performance Lab", camera: "QUANT" },
-  { id: "journal", label: "Journal", index: "06", title: "Research Journal", camera: "ARCHIVE" },
-  { id: "global", label: "Global", index: "07", title: "AKVERSE Global", camera: "ORBIT" },
-  { id: "about", label: "About", index: "08", title: "About", camera: "STUDIO" },
+  { id: "journal", label: "Journal", index: "05", title: "Research Journal", camera: "ARCHIVE" },
+  { id: "global", label: "Global", index: "06", title: "AKVERSE Global", camera: "ORBIT" },
+  { id: "about", label: "About", index: "07", title: "About", camera: "STUDIO" },
 ];
 
 export const HERO = {
@@ -168,7 +166,7 @@ export const STRATEGY = {
     },
     {
       q: "Why is no performance shown?",
-      a: "A backtest that has not been independently reproduced is not evidence. The Performance Lab accepts a verified CSV report and shows nothing until one is imported.",
+      a: "A backtest that has not been independently reproduced is not evidence. No return, win rate or drawdown figure is shown until a verified report is published.",
     },
   ],
   versions: [

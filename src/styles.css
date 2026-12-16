@@ -452,16 +452,10 @@ details.acc p { margin-top: 8px; font-size: 13px; color: var(--silver); line-hei
 .stat-cell .v { font-family: var(--mono); font-size: 14px; color: #fff; margin-top: 4px; }
 .src-note { font-family: var(--mono); font-size: 9.5px; color: var(--muted); line-height: 1.7; margin-top: 10px; }
 
-/* ---------- performance ---------- */
-.metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-top: 20px; }
-.metric { background: #0a0c0d; padding: 16px; }
-.metric .label { font-size: 9px; }
-.metric .v { font-family: var(--mono); font-size: 20px; color: #fff; margin-top: 6px; }
-.metric .v.na { color: var(--muted); font-size: 14px; }
+/* ---------- shared empty state / import status ---------- */
 .empty-state { border: 1px dashed rgba(191, 197, 202, 0.22); padding: clamp(24px, 4vw, 44px); text-align: center; margin-top: 20px; }
 .empty-state h3 { font-family: var(--head); font-size: 18px; color: #fff; margin-bottom: 8px; font-weight: 500; }
 .empty-state p { color: var(--muted); font-size: 13px; max-width: 52ch; margin: 0 auto; line-height: 1.7; }
-.import-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 20px; }
 .import-msg { font-family: var(--mono); font-size: 11px; margin-top: 10px; }
 .import-msg.err { color: #ff5c5c; }
 .import-msg.ok { color: var(--green); }
@@ -704,12 +698,6 @@ body.no-webgl #grain { display: none; }
 .inspect .tok-str { color: #b7e6bb; }
 .inspect .tok-key { color: #33ff9a; }
 .inspect .tok-num { color: #a9e2ff; }
-.inspect-empty {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
-  border: 1px dashed rgba(191, 197, 202, 0.3); padding: 16px 18px;
-}
-.inspect-empty h3 { font-family: var(--head); font-size: 15px; color: #fff; margin-bottom: 4px; font-weight: 500; }
-.inspect-empty p { font-size: 12.5px; color: #b3c0b9; max-width: 64ch; line-height: 1.65; }
 
 @media (max-width: 900px) {
   .inspect { padding: 0; }

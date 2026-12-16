@@ -88,5 +88,8 @@ month per hour, retry backoff, failed syncs keep the stored copy.
   (0 scheduled runs as of 2026-12-16 01:30 UTC). Only a manual run exists.
   The new workflow keeps the same trigger and documents this; the root cause is
   on the GitHub side and was not solved here.
-- The frontend was not changed, so its layout and routes are unchanged; it was
-  rebuilt and typechecked only.
+- After this audit, the Performance Lab (Section 5) was removed from the frontend.
+  It had no API calls, no sync job and no database operations, so write usage did
+  not change. The remaining sections were renumbered (Journal 05, Global 06,
+  About 07). Economic Intelligence was verified on the live site on 2026-12-16;
+  see `docs/ECONOMIC_INTELLIGENCE.md` for behaviour and known limits.

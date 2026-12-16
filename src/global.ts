@@ -125,12 +125,12 @@ const ASSET_LINE = (n: number | null): string => (n === null ? "—" : `${n >= 0
 
 export function globalSectionMarkup(): string {
   return `
-  <section class="section compact" id="global" data-idx="7" aria-labelledby="global-title">
+  <section class="section compact" id="global" data-idx="6" aria-labelledby="global-title">
     <div class="section-inner">
       <div class="panel glob">
         <div class="glob-head">
           <div>
-            <div class="eyebrow">07 / AKVERSE GLOBAL</div>
+            <div class="eyebrow">06 / AKVERSE GLOBAL</div>
             <h2 class="section-title" id="global-title">One planet. <em>Global markets.</em></h2>
             <p class="lede">Countries, commodities, news and events — anchored to the Earth.</p>
           </div>
