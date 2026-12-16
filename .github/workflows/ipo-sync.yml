@@ -1,43 +1,75 @@
-name: IPO tracker background sync
+name: AKVERSE GLOBAL background sync
 
-# Runs every 10 minutes at minutes 07, 17, 27, 37, 47 and 57 (off the top of the
-# hour, where GitHub drops or delays scheduled runs most). The sync stages start
-# only after the live site reports the low-write sync code ("lowWrite":true in
-# /api/ipo?view=sync). Until then each run checks the status once and skips the
-# collection steps.
+# Independent data collection. Each module is its own job with its own
+# concurrency group, state, lock and write budget. The site Worker owns the
+# actual writes and enforces the hard daily limit.
+#
+# Required repository secret: AKVERSE_SYNC_TOKEN (same value as the site SYNC_TOKEN).
 on:
   schedule:
     - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Estimate writes without changing data"
+        type: boolean
+        default: false
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   sync:
+    name: sync ${{ matrix.job }}
     runs-on: ubuntu-latest
     timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        job:
+          - ipo-calendar
+          - ipo-india
+          - ipo-news
+          - economic-calendar
+          - markets
+          - news
+    concurrency:
+      group: akverse-sync-${{ matrix.job }}
+      cancel-in-progress: false
     steps:
-      - name: Check for the low-write sync code on the live site
-        id: gate
-        run: |
-          body=$(curl -sS --max-time 30 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=sync" || true)
-          if printf '%s' "$body" | grep -q '"lowWrite":true'; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "The live site does not run the low-write sync code yet. Skipping the collection steps."
-          fi
-      - name: Calendar and history
-        if: steps.gate.outputs.ready == 'true'
-        continue-on-error: true
-        run: curl -sS --max-time 100 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=calendar"
-      - name: India open and forthcoming issues
-        if: steps.gate.outputs.ready == 'true'
-        continue-on-error: true
-        run: curl -sS --max-time 70 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=india"
-      - name: IPO news
-        if: steps.gate.outputs.ready == 'true'
-        run: curl -sS --max-time 100 "https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=news"
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore sync state
+        uses: actions/cache@v4
+        with:
+          path: .sync-state
+          key: akverse-sync-${{ matrix.job }}-${{ github.run_id }}
+          restore-keys: |
+            akverse-sync-${{ matrix.job }}-
+
+      - name: Run ${{ matrix.job }}
+        env:
+          AKVERSE_BASE_URL: https://akverse-trading-1lvlu5.freebuff.site
+          SYNC_TOKEN: ${{ secrets.AKVERSE_SYNC_TOKEN }}
+          SYNC_STATE_FILE: .sync-state/sync-state.json
+          SYNC_CLIENT_DAILY_BUDGET: "6000"
+          SYNC_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          SYNC_LOG_DIR: .sync-out
+          SYNC_REPORT_FILE: .sync-out/health.json
+        run: node sync/run.mjs --job "${{ matrix.job }}"
+
+      - name: Upload sync health report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-health-${{ matrix.job }}
+          path: .sync-out/
+          if-no-files-found: ignore
+          retention-days: 14
 
   heartbeat:
     if: github.event_name == 'schedule'
