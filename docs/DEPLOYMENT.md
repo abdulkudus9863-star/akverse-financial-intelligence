@@ -18,12 +18,12 @@ in `tests/worker-sync.test.mjs`.
 Current production: `https://akverse-trading-1lvlu5.freebuff.site`
 Site id is kept locally in `SITE_ID.txt`. Manifest: `sites.manifest.json`.
 
-**Current blocker**: the host paused the site because the free daily database
-row-write limit was reached (HTTP 429 on every route). Deploying is refused
-until the host clears the pause or the plan is upgraded. Do not try to work
-around it.
+**Current status (2026-12-16):** active. The earlier host pause is lifted.
+Tariff Intelligence was deployed to preview at 05:45 UTC and production at
+05:46 UTC. Live checks passed for Section 7, `/api/health`, all `/api/tariff`
+views (HTTP 200, `writes: 0`), and `POST /api/tariff` (HTTP 405).
 
-Safe deploy steps once the pause is lifted:
+Safe deploy steps:
 
 1. `npm ci && npm run build && npm test` — all must pass.
 2. Set the site secret `SYNC_TOKEN` in Freebuff Sites (Secrets) to a long random value.

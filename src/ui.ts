@@ -14,6 +14,7 @@ import {
 } from "./content";
 import { MarketChart, type SubPanel } from "./chart";
 import { globalSectionMarkup, mountGlobalSection } from "./global";
+import { tariffIntelligenceMarkup, mountTariffIntelligence } from "./tariff";
 import {
   getFeed,
   STATE_LABEL,
@@ -1512,10 +1513,10 @@ function journalSection(): string {
 
 function aboutSection(): string {
   return `
-  <section class="section" id="about" data-idx="7" aria-labelledby="about-title">
+  <section class="section" id="about" data-idx="8" aria-labelledby="about-title">
     <div class="section-inner">
       <div class="panel">
-        <div class="eyebrow">07 / About</div>
+        <div class="eyebrow">08 / About</div>
         <div class="about-wrap">
           <div>
             <h2 class="section-title" id="about-title">${ABOUT.heading.replace("CHARTS.", "<em>CHARTS.</em>")}</h2>
@@ -1738,10 +1739,12 @@ export function buildUI(studio: StudioHandles | null): void {
     marketSection(),
     journalSection(),
     globalSectionMarkup(),
+    tariffIntelligenceMarkup(),
     aboutSection(),
   ].join("");
 
   mountGlobalSection(sectionsHost);
+  mountTariffIntelligence(sectionsHost);
 
   const footer = document.createElement("footer");
   footer.className = "site-foot";
@@ -1754,7 +1757,12 @@ export function buildUI(studio: StudioHandles | null): void {
   sectionsHost.appendChild(footer);
 
   nav.innerHTML =
-    SECTIONS.map((s) => `<a href="#${s.id}" data-nav="${s.id}">${esc(s.label)}</a>`).join("") +
+    SECTIONS.map((s) => {
+      if (s.id === "tariff-intelligence") {
+        return `<a href="/tariff-intelligence" data-nav="${s.id}" data-route="/tariff-intelligence">${esc(s.label)}</a>`;
+      }
+      return `<a href="#${s.id}" data-nav="${s.id}">${esc(s.label)}</a>`;
+    }).join("") +
     `<a class="access" href="https://akdeeper.freebuff.app/dashboard">GET ACCESS <span aria-hidden="true">↗</span></a>`;
 
   // mobile drawer
@@ -1799,7 +1807,11 @@ export function buildUI(studio: StudioHandles | null): void {
   const setActive = (id: string) => {
     links.forEach((a) => a.classList.toggle("active", a.getAttribute("data-nav") === id));
     const index = SECTIONS.findIndex((s) => s.id === id);
-    if (index >= 0) studio?.setSection(index);
+    if (index >= 0) {
+      // Tariff Intelligence reuses the Global camera zone; About keeps its original zone.
+      const sceneIndex = id === "tariff-intelligence" ? Math.max(0, SECTIONS.findIndex((s) => s.id === "global")) : Math.min(index, 7);
+      studio?.setSection(sceneIndex);
+    }
     hud?.classList.toggle("hidden", id !== "home");
   };
   const sectionNodes = qsa(sectionsHost, "section.section");
@@ -1834,8 +1846,51 @@ export function buildUI(studio: StudioHandles | null): void {
     sectionNodes.forEach((n) => revealIO.observe(n));
   }
 
-  // close the drawer after choosing a section
-  links.forEach((a) => a.addEventListener("click", () => closeNav()));
+  // close the drawer after choosing a section; keep the Tariff Intelligence route in the URL
+  const goTariffRoute = (push: boolean) => {
+    if (push && window.location.pathname !== "/tariff-intelligence") {
+      window.history.pushState({ section: "tariff-intelligence" }, "", "/tariff-intelligence");
+    }
+    window.requestAnimationFrame(() => {
+      document.getElementById("tariff-intelligence")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+  links.forEach((a) =>
+    a.addEventListener("click", (ev) => {
+      const navId = a.getAttribute("data-nav") || "";
+      closeNav();
+      if (navId === "tariff-intelligence") {
+        ev.preventDefault();
+        goTariffRoute(true);
+        return;
+      }
+      if (window.location.pathname === "/tariff-intelligence") {
+        window.history.pushState({}, "", navId === "home" ? "/" : `/#${navId}`);
+      }
+    }),
+  );
+  const openTariffFromPath = () => {
+    if (window.location.pathname.replace(/\/+$/, "") !== "/tariff-intelligence") return;
+    const jump = () => {
+      const el = document.getElementById("tariff-intelligence");
+      if (!el) return;
+      // The page height can still grow while fonts and cards settle. Jump instantly and retry once.
+      const root = document.documentElement;
+      const prev = root.style.scrollBehavior;
+      root.style.scrollBehavior = "auto";
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY);
+      window.requestAnimationFrame(() => {
+        root.style.scrollBehavior = prev;
+      });
+    };
+    window.setTimeout(jump, 80);
+    window.setTimeout(jump, 900);
+    if (document.readyState !== "complete") window.addEventListener("load", () => window.setTimeout(jump, 80), { once: true });
+  };
+  openTariffFromPath();
+  window.addEventListener("popstate", () => {
+    if (window.location.pathname.replace(/\/+$/, "") === "/tariff-intelligence") goTariffRoute(false);
+  });
 
   /* ---------------- monitors ---------------- */
   let cleanupMonitors: (() => void)[] = [];
@@ -1849,7 +1904,7 @@ export function buildUI(studio: StudioHandles | null): void {
   }
 
   /* ---------------- journey ---------------- */
-  qsa(sectionsHost, "[data-stage]").forEach((btn) => {
+  qsa(sectionsHost, "#journey [data-stage]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const stage = JOURNEY[Number(btn.getAttribute("data-stage"))];
       if (!stage) return;
@@ -2252,6 +2307,7 @@ function setupMobileNav(nav: HTMLElement, toggle: HTMLElement | null, scrim: HTM
     indicators: "more",
     market: "markets",
     journal: "more",
+    "tariff-intelligence": "more",
     about: "more",
   };
   const io = new IntersectionObserver(

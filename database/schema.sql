@@ -36,3 +36,99 @@ CREATE INDEX IF NOT EXISTS idx_ipo_logs_started ON ipo_sync_logs(started_at);
 CREATE TABLE IF NOT EXISTS ipo_sync_state (
   key TEXT PRIMARY KEY, value TEXT, updated_at TEXT
 );
+
+-- ------------------------------------------------------------------
+-- TARIFF INTELLIGENCE — designed reference tables.
+-- These mirror the data model for Section 7, but the Worker does NOT
+-- create or populate them automatically. The live Tariff Intelligence
+-- module uses read-only provider APIs and caches. Apply these only if
+-- you later choose to persist snapshots; existing tables are untouched.
+-- ------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS tariff_countries (
+  iso3 TEXT PRIMARY KEY, iso2 TEXT, name TEXT NOT NULL, region TEXT,
+  income TEXT, lat REAL, lon REAL, comtrade_reporter_code INTEGER,
+  source TEXT, updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS tariff_trade_observations (
+  id TEXT PRIMARY KEY, reporting_country TEXT NOT NULL, partner_country TEXT NOT NULL,
+  direction TEXT NOT NULL, hs_code TEXT NOT NULL, reporting_year INTEGER NOT NULL,
+  trade_value REAL, currency TEXT DEFAULT 'USD', unit TEXT, trade_regime TEXT,
+  source TEXT, source_url TEXT, fetched_at TEXT,
+  UNIQUE(reporting_country, partner_country, direction, hs_code, reporting_year, source)
+);
+CREATE INDEX IF NOT EXISTS idx_tariff_trade_lookup
+  ON tariff_trade_observations(reporting_country, partner_country, reporting_year);
+
+CREATE TABLE IF NOT EXISTS tariff_observations (
+  id TEXT PRIMARY KEY, importing_country TEXT NOT NULL, origin_country TEXT,
+  hs_code TEXT, measure_type TEXT NOT NULL, rate_text TEXT, unit TEXT,
+  effective_date TEXT, expiry_date TEXT, trade_regime TEXT, reporting_year INTEGER,
+  source TEXT, source_url TEXT, verification_status TEXT, fetched_at TEXT,
+  UNIQUE(importing_country, origin_country, hs_code, measure_type, trade_regime, effective_date, source)
+);
+CREATE INDEX IF NOT EXISTS idx_tariff_obs_lookup
+  ON tariff_observations(importing_country, hs_code, reporting_year);
+
+CREATE TABLE IF NOT EXISTS tariff_agreements (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, participants TEXT NOT NULL,
+  effective_date TEXT, coverage TEXT, note TEXT, source_url TEXT,
+  verification_status TEXT, updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS tariff_policy_measures (
+  id TEXT PRIMARY KEY, country TEXT, trading_partner TEXT, hs_code TEXT,
+  measure_type TEXT, previous_measure TEXT, new_measure TEXT,
+  announcement_date TEXT, effective_date TEXT, status TEXT,
+  source TEXT, source_url TEXT, last_verified TEXT, fetched_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tariff_policy_date ON tariff_policy_measures(announcement_date);
+
+-- ------------------------------------------------------------------
+-- TARIFF INTELLIGENCE — designed reference tables.
+-- These mirror the data model for Section 7, but the Worker does NOT
+-- create or populate them automatically. The live Tariff Intelligence
+-- module uses read-only provider APIs and caches. Apply these only if
+-- you later choose to persist snapshots; existing tables are untouched.
+-- ------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS tariff_countries (
+  iso3 TEXT PRIMARY KEY, iso2 TEXT, name TEXT NOT NULL, region TEXT,
+  income TEXT, lat REAL, lon REAL, comtrade_reporter_code INTEGER,
+  source TEXT, updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS tariff_trade_observations (
+  id TEXT PRIMARY KEY, reporting_country TEXT NOT NULL, partner_country TEXT NOT NULL,
+  direction TEXT NOT NULL, hs_code TEXT NOT NULL, reporting_year INTEGER NOT NULL,
+  trade_value REAL, currency TEXT DEFAULT 'USD', unit TEXT, trade_regime TEXT,
+  source TEXT, source_url TEXT, fetched_at TEXT,
+  UNIQUE(reporting_country, partner_country, direction, hs_code, reporting_year, source)
+);
+CREATE INDEX IF NOT EXISTS idx_tariff_trade_lookup
+  ON tariff_trade_observations(reporting_country, partner_country, reporting_year);
+
+CREATE TABLE IF NOT EXISTS tariff_observations (
+  id TEXT PRIMARY KEY, importing_country TEXT NOT NULL, origin_country TEXT,
+  hs_code TEXT, measure_type TEXT NOT NULL, rate_text TEXT, unit TEXT,
+  effective_date TEXT, expiry_date TEXT, trade_regime TEXT, reporting_year INTEGER,
+  source TEXT, source_url TEXT, verification_status TEXT, fetched_at TEXT,
+  UNIQUE(importing_country, origin_country, hs_code, measure_type, trade_regime, effective_date, source)
+);
+CREATE INDEX IF NOT EXISTS idx_tariff_obs_lookup
+  ON tariff_observations(importing_country, hs_code, reporting_year);
+
+CREATE TABLE IF NOT EXISTS tariff_agreements (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, participants TEXT NOT NULL,
+  effective_date TEXT, coverage TEXT, note TEXT, source_url TEXT,
+  verification_status TEXT, updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS tariff_policy_measures (
+  id TEXT PRIMARY KEY, country TEXT, trading_partner TEXT, hs_code TEXT,
+  measure_type TEXT, previous_measure TEXT, new_measure TEXT,
+  announcement_date TEXT, effective_date TEXT, status TEXT,
+  source TEXT, source_url TEXT, last_verified TEXT, fetched_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tariff_policy_date ON tariff_policy_measures(announcement_date);

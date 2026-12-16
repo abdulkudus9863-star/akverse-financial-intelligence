@@ -9,6 +9,7 @@ Cloudflare Worker  worker.js  ── static assets (dist/ via ASSETS)
         ├── Read APIs (no writes)
         │     /api/news, /api/market, /api/history, /api/calendar,
         │     /api/ipo (calendar, india, overview, news, px, sec),
+        │     /api/tariff (overview, country, bilateral, product, policy, agreements),
         │     /api/wb, /api/health, /api/sync/status
         │
         └── Private write route (SYNC_TOKEN required)
@@ -43,6 +44,8 @@ GitHub Actions (cron every 10 min)  ──  one job per module, own concurrency 
 | `src/historical.ts`, `src/historicalData.ts` | Historical Economic Earth |
 | `src/ipo.ts`, `src/ipo.css` | Global IPO Intelligence |
 | `src/ecoIntel.ts`, `src/eco.css` | Global Economic Intelligence panel: TradingView calendar, actuals, countdowns, 11 zones, 60-second refresh (shared by live and historical modes). See `docs/ECONOMIC_INTELLIGENCE.md` for known limits |
+| `src/tariff.ts`, `src/tariff.css`, `src/tariffData.ts` | Tariff Intelligence (Section 7, route `/tariff-intelligence`): custom SVG 2D world map, trade routes, country/bilateral panels, product/HS explorer, policy monitor, agreements, impact lab. Read-only APIs only. See `docs/TARIFF_INTELLIGENCE.md` |
+| `public/geo/countries-50m.geojson`, `public/geo/tariff-countries.json`, `public/data/tariff-reference.json` | Natural Earth boundaries, country metadata, and last-known tariff snapshot fallback for Tariff Intelligence |
 | `src/providers.ts` | Typed HTTP client for the read APIs |
 | `src/ui.ts`, `src/market.ts`, `src/chart.ts`, `src/content.ts`, `src/sniperSource.ts`, `src/indicators.ts`, `src/styles.css` | Studio UI, charts, research content |
 | `public/` | Static assets: Earth textures (`public/earth`), countries GeoJSON (`public/geo`), images, favicon |
@@ -54,6 +57,26 @@ GitHub Actions (cron every 10 min)  ──  one job per module, own concurrency 
 | `wrangler.toml` | Optional independent Cloudflare Workers deployment |
 | `.github/workflows/` | `ci.yml` (typecheck/build/tests), `ipo-sync.yml` (scheduled data collection) |
 | `docs/` | Audit, architecture, economic intelligence, sync, API, security, deployment |
+
+## Tariff Intelligence data flow
+
+```
+Tariff Intelligence (Section 7, /tariff-intelligence)
+   ├── /geo/countries-50m.geojson + /geo/tariff-countries.json (static map + metadata)
+   ├── GET /api/tariff?view=overview&year=...
+   │      World Bank WDI via DBnomics (tariff values by year, cached) + UN Comtrade reporter list
+   ├── GET /api/tariff?view=country|bilateral|product...
+   │      UN Comtrade public preview (trade flows) + World Bank WDI (MFN average)
+   ├── GET /api/tariff?view=policy
+   │      US Federal Register API (published notices only)
+   └── GET /api/tariff?view=agreements
+          hand-checked reference list with official source links
+```
+
+Every tariff API response is read-only (`writes: 0`). Map interactions never
+call `/api/sync/run`. The designed D1 tables for future tariff storage are in
+`database/schema.sql` only; the Worker does not create or populate them
+specifically to protect the daily write budget.
 
 ## Notes on the missing modules
 

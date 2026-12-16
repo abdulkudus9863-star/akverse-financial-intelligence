@@ -12,11 +12,12 @@ Freebuff Sites (current live host) and can run on your own Cloudflare account.
 | Area | Path | Status |
 | --- | --- | --- |
 | Frontend application (3D Earth, markets, economic intelligence, historical economy, IPO intelligence, news, research) | `src/`, `index.html`, `public/` | Working source |
+| Tariff Intelligence — Section 7: interactive 2D trade map, bilateral flows, product/HS search, policy monitor, trade agreements, tariff impact lab | `src/tariff.ts`, `src/tariff.css`, `src/tariffData.ts`, `/api/tariff` in `worker.js` | Working source, read-only APIs |
 | Site Worker and public read APIs (`/api/*`) | `worker.js` | Working source, hardened |
 | IPO database layer and sync (D1) | `worker.js` (`IPO_*`, `sync*`) | Working source, low-write |
 | Background sync runner (independent jobs) | `sync/` | New, tested |
 | Database schema reference | `database/schema.sql` | Read-safe, no destructive SQL |
-| Tests | `tests/` | Worker, sync and Economic Intelligence tests |
+| Tests | `tests/` | Worker, sync, Economic Intelligence and Tariff Intelligence tests |
 | GitHub Actions (CI + scheduled sync) | `.github/workflows/` | Configured |
 | Documentation | `docs/` | Included |
 | Hosting config | `sites.manifest.json` (Freebuff), `wrangler.toml` (Cloudflare) | Included |
@@ -42,6 +43,7 @@ Node 20 or newer is required. `npm test` uses Node's built-in `node:sqlite`.
 - [docs/AUDIT.md](docs/AUDIT.md) — what existed, what was missing, what was found in the write audit
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — modules, directories and data flow
 - [docs/ECONOMIC_INTELLIGENCE.md](docs/ECONOMIC_INTELLIGENCE.md) — verified live panel behaviour and known limits
+- [docs/TARIFF_INTELLIGENCE.md](docs/TARIFF_INTELLIGENCE.md) — Section 7 route, map, sources, API, limits and zero-write design
 - [docs/SYNC.md](docs/SYNC.md) — independent sync jobs, write budget, dry-run, locks, health
 - [docs/API.md](docs/API.md) — public and private endpoints
 - [docs/SECURITY.md](docs/SECURITY.md) — credentials, signing, rate limits
@@ -50,7 +52,8 @@ Node 20 or newer is required. `npm test` uses Node's built-in `node:sqlite`.
 ## Production status
 
 The Freebuff-hosted live site (`https://akverse-trading-1lvlu5.freebuff.site`) is
-paused by the host for reaching the free daily database row-write limit. This
-repository keeps the existing production URL and data untouched. See
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the safe deploy steps once the
-host clears the pause.
+active. Tariff Intelligence (Section 7, `/tariff-intelligence`) and the
+`/api/tariff` read-only APIs were deployed to preview and production on
+2026-12-16. `/api/health` reports `lowWrite: true`, and Tariff API calls report
+`writes: 0`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for deploy and
+verification steps.

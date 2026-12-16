@@ -24,10 +24,19 @@ never invented values. Rate limit: 240 requests/minute per IP on read routes,
 | `GET /api/sync/status` | Operations | Stored months, row counts, budget, last success, recent logs |
 | `GET /api/health` | Operations | Database, budget, last success per source, last run |
 | `GET /api/wb?meta=countries` / `?country=ISO3&bundle=1` / `?indicator=&year=&map=1` | Historical Economy | World Bank data; cache only |
+| `GET /api/tariff?view=overview&year=YYYY` | Tariff Intelligence | Country metadata, exact-year MFN tariff map, sources/agreements; cache 12 h; `writes: 0` |
+| `GET /api/tariff?view=country&iso=ISO3&year=YYYY` | Tariff Intelligence | UN Comtrade reporter totals/top partners + World Bank MFN average; cache 12 h; `writes: 0` |
+| `GET /api/tariff?view=bilateral&a=ISO3&b=ISO3&year=YYYY` | Tariff Intelligence | Four reporter flows shown separately, balance, tariff profiles, shared agreements; `writes: 0` |
+| `GET /api/tariff?view=product&importer=ISO3&origin=ISO3&hs=NNNNNN&year=YYYY` | Tariff Intelligence | Product import flow + importer country-level MFN average; product-specific/preferential rates unavailable; `writes: 0` |
+| `GET /api/tariff?view=policy` | Tariff Intelligence | Up to 20 published US Federal Register notices matching `tariff`; not proof a measure is in force; `writes: 0` |
+| `GET /api/tariff?view=agreements` | Tariff Intelligence | Reference list of 9 trade agreements with official source links; `writes: 0` |
 
 Input validation: month must be `YYYY-MM` in 1980–2035; symbols and tickers are
 whitelisted or checked with a strict pattern; stage must be `calendar`, `india`,
-`news` or `all`; unsupported indicators or years return 400.
+`news` or `all`; unsupported indicators or years return 400. Tariff `iso`,
+`a` and `b` must be 3-letter codes, `hs` must be 4–8 digits, and tariff years
+are clamped to 2015–2024. See `docs/TARIFF_INTELLIGENCE.md` for sources and
+known limits.
 
 ## Private write endpoints (require `SYNC_TOKEN`)
 

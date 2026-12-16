@@ -2807,6 +2807,604 @@ async function ipoSyncStatus(env) {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* TARIFF INTELLIGENCE — read-only global trade and tariff data         */
+/* ------------------------------------------------------------------ */
+
+const TARIFF_YEAR_MIN = 2015;
+const TARIFF_YEAR_MAX = 2024;
+const TARIFF_MFN_INDICATOR = "TM.TAX.MRCH.WM.AR.ZS";
+const TARIFF_AGREEMENTS = [
+  {
+    id: "rcep",
+    name: "Regional Comprehensive Economic Partnership (RCEP)",
+    participants: ["AUS", "BRN", "KHM", "CHN", "IDN", "JPN", "KOR", "LAO", "MYS", "MMR", "NZL", "PHL", "SGP", "THA", "VNM"],
+    effective: "2022-01-01",
+    note: "Entered into force for the first ratifying members on 1 Jan 2022; dates differ by member.",
+    coverage: "Goods, services, investment and rules of origin. Tariff schedules are country-specific.",
+    sourceUrl: "https://rcepsec.org/",
+  },
+  {
+    id: "usmca",
+    name: "United States–Mexico–Canada Agreement (USMCA)",
+    participants: ["USA", "MEX", "CAN"],
+    effective: "2020-07-01",
+    note: "Replaced NAFTA on 1 July 2020.",
+    coverage: "Goods, services, investment, digital trade and rules of origin.",
+    sourceUrl: "https://ustr.gov/trade-agreements/free-trade-agreements/united-states-mexico-canada-agreement",
+  },
+  {
+    id: "cptpp",
+    name: "Comprehensive and Progressive Agreement for Trans-Pacific Partnership (CPTPP)",
+    participants: ["AUS", "BRN", "CAN", "CHL", "JPN", "MYS", "MEX", "NZL", "PER", "SGP", "VNM", "GBR"],
+    effective: "2018-12-30",
+    note: "Entered into force on 30 Dec 2018; the United Kingdom acceded on 24 Dec 2024. Dates differ by member.",
+    coverage: "Goods, services and investment. Tariff elimination schedules differ by member and product.",
+    sourceUrl: "https://www.mfat.govt.nz/en/trade/free-trade-agreements/free-trade-agreements-in-force/cptpp",
+  },
+  {
+    id: "eu-japan",
+    name: "EU–Japan Economic Partnership Agreement",
+    participants: ["AUT", "BEL", "BGR", "HRV", "CYP", "CZE", "DNK", "EST", "FIN", "FRA", "DEU", "GRC", "HUN", "IRL", "ITA", "LVA", "LTU", "LUX", "MLT", "NLD", "POL", "PRT", "ROU", "SVK", "SVN", "ESP", "SWE", "JPN"],
+    effective: "2019-02-01",
+    note: "Entered into force on 1 Feb 2019.",
+    coverage: "Goods, services, procurement and regulatory cooperation. Preferential rates need origin evidence.",
+    sourceUrl: "https://policy.trade.ec.europa.eu/eu-trade-relationships-country-and-region/countries-and-regions/japan_en",
+  },
+  {
+    id: "eu-singapore",
+    name: "EU–Singapore Free Trade Agreement",
+    participants: ["AUT", "BEL", "BGR", "HRV", "CYP", "CZE", "DNK", "EST", "FIN", "FRA", "DEU", "GRC", "HUN", "IRL", "ITA", "LVA", "LTU", "LUX", "MLT", "NLD", "POL", "PRT", "ROU", "SVK", "SVN", "ESP", "SWE", "SGP"],
+    effective: "2019-11-21",
+    note: "Entered into force on 21 Nov 2019.",
+    coverage: "Goods, services, investment and procurement. Origin rules apply.",
+    sourceUrl: "https://policy.trade.ec.europa.eu/eu-trade-relationships-country-and-region/countries-and-regions/singapore_en",
+  },
+  {
+    id: "india-uae",
+    name: "India–United Arab Emirates Comprehensive Economic Partnership Agreement (CEPA)",
+    participants: ["IND", "ARE"],
+    effective: "2022-05-01",
+    note: "Entered into force on 1 May 2022.",
+    coverage: "Goods, services and investment. Preferential tariff lines are defined in national schedules.",
+    sourceUrl: "https://commerce.gov.in/trade-agreements/",
+  },
+  {
+    id: "afcfta",
+    name: "African Continental Free Trade Area (AfCFTA)",
+    participants: ["DZA", "AGO", "BEN", "BWA", "BFA", "BDI", "CPV", "CMR", "CAF", "TCD", "COM", "COG", "COD", "CIV", "DJI", "EGY", "GNQ", "ERI", "SWZ", "ETH", "GAB", "GMB", "GHA", "GIN", "GNB", "KEN", "LSO", "LBR", "LBY", "MDG", "MWI", "MLI", "MRT", "MUS", "MAR", "MOZ", "NAM", "NER", "NGA", "RWA", "STP", "SEN", "SYC", "SLE", "SOM", "ZAF", "SSD", "SDN", "TZA", "TGO", "TUN", "UGA", "ZMB", "ZWE"],
+    effective: "2019-05-30",
+    note: "Agreement entered into force on 30 May 2019; guided trade started on 1 Jan 2021. Tariff schedules are phased and not uniform.",
+    coverage: "Goods, services, investment, competition and digital trade protocols.",
+    sourceUrl: "https://au.int/en/afcfta",
+  },
+  {
+    id: "atiga",
+    name: "ASEAN Trade in Goods Agreement (ATIGA)",
+    participants: ["BRN", "KHM", "IDN", "LAO", "MYS", "MMR", "PHL", "SGP", "THA", "VNM"],
+    effective: "2010-05-17",
+    note: "Signed 26 Feb 2009; entered into force 17 May 2010.",
+    coverage: "Tariff reduction and elimination among ASEAN members, with country-specific sensitivities.",
+    sourceUrl: "https://asean.org/our-communities/economic-community/trade-in-goods/",
+  },
+  {
+    id: "mercosur",
+    name: "Mercosur",
+    participants: ["ARG", "BRA", "PRY", "URY"],
+    effective: "1995-01-01",
+    note: "Customs union started on 1 Jan 1995 under the Treaty of Asunción (1991).",
+    coverage: "Common external tariff with national exceptions and special regimes.",
+    sourceUrl: "https://www.mercosur.int/",
+  },
+];
+
+function tariffYear(value) {
+  const y = Number(value);
+  if (!Number.isInteger(y)) return 2021;
+  return Math.min(TARIFF_YEAR_MAX, Math.max(TARIFF_YEAR_MIN, y));
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** World Bank country metadata + UN Comtrade reporter codes. Cached for a day. */
+async function tariffMeta() {
+  return cachedJson("tariff:meta-v1", 24 * 3600_000, false, async () => {
+    const [payload, reporters] = await Promise.all([
+      fetchJson("https://api.worldbank.org/v2/country?format=json&per_page=400", 16000),
+      fetchJson("https://comtradeapi.un.org/files/v1/app/reference/Reporters.json", 16000),
+    ]);
+    const rows = Array.isArray(payload) && Array.isArray(payload[1]) ? payload[1] : [];
+    const countries = {};
+    for (const r of rows) {
+      if (!r || !r.id || r.id.length !== 3 || !r.iso2Code) continue;
+      if (!r.region || r.region.value === "Aggregates") continue;
+      countries[r.id] = {
+        iso3: r.id,
+        iso2: r.iso2Code,
+        name: r.name,
+        region: (r.region.value || "").trim(),
+        income: (r.incomeLevel && r.incomeLevel.value) || "",
+      };
+    }
+    const byIso3 = {};
+    const byCode = {};
+    for (const r of Array.isArray(reporters && reporters.results) ? reporters.results : []) {
+      if (!r || r.isGroup || !r.reporterCodeIsoAlpha3 || r.entryExpiredDate) continue;
+      const iso3 = String(r.reporterCodeIsoAlpha3).toUpperCase();
+      byIso3[iso3] = { code: Number(r.reporterCode), name: r.text || r.reporterDesc || iso3 };
+      byCode[String(r.reporterCode)] = iso3;
+    }
+    return { status: "connected", fetchedAt: new Date().toISOString(), source: "World Bank country metadata + UN Comtrade reporter list", countries, byIso3, byCode };
+  });
+}
+
+/** All-country simple average applied MFN tariff series from World Bank WDI via DBnomics. */
+async function tariffWbMap() {
+  return cachedJson("tariff:wb-map-v1", 12 * 3600_000, false, async () => {
+    const dimensions = encodeURIComponent(JSON.stringify({ indicator: [TARIFF_MFN_INDICATOR] }));
+    const payload = await fetchJson(
+      `https://api.db.nomics.world/v22/series/WB/WDI?dimensions=${dimensions}&observations=1&limit=300`,
+      22000,
+    );
+    const docs = payload && payload.series && Array.isArray(payload.series.docs) ? payload.series.docs : [];
+    if (!docs.length) throw new Error("World Bank tariff data unavailable");
+    const tariffsByYear = {};
+    const latestByIso3 = {};
+    let providerUpdated = "";
+    for (const d of docs) {
+      const iso3 = d && d.dimensions && d.dimensions.country;
+      if (!iso3) continue;
+      if (d.indexed_at && d.indexed_at > providerUpdated) providerUpdated = d.indexed_at;
+      const periods = d.period || [];
+      const values = d.value || [];
+      for (let i = 0; i < periods.length; i++) {
+        const raw = values[i];
+        if (raw === "NA" || raw === null || raw === undefined || !Number.isFinite(Number(raw))) continue;
+        const y = String(periods[i]);
+        const value = Math.round(Number(raw) * 100) / 100;
+        if (!tariffsByYear[y]) tariffsByYear[y] = {};
+        tariffsByYear[y][iso3] = value;
+        if (!latestByIso3[iso3] || Number(y) > latestByIso3[iso3].year) latestByIso3[iso3] = { value, year: Number(y) };
+      }
+    }
+    if (!Object.keys(latestByIso3).length) throw new Error("No tariff observations in provider payload");
+    return {
+      status: "connected",
+      fetchedAt: new Date().toISOString(),
+      indicator: TARIFF_MFN_INDICATOR,
+      indicatorName: "Simple average applied MFN tariff, all products",
+      unit: "%",
+      source: "World Bank WDI (via DBnomics) · WITS / UNCTAD TRAINS tariff statistics",
+      providerUpdated,
+      tariffsByYear,
+      latestByIso3,
+    };
+  });
+}
+
+function seriesLatestAtOrBefore(doc, maxYear) {
+  const periods = (doc && doc.period) || [];
+  const values = (doc && doc.value) || [];
+  let best = null;
+  for (let i = 0; i < periods.length; i++) {
+    const y = Number(periods[i]);
+    const raw = values[i];
+    if (y > maxYear || raw === "NA" || raw === null || raw === undefined) continue;
+    if (!Number.isFinite(Number(raw))) continue;
+    if (!best || y > best.year) best = { year: y, value: Math.round(Number(raw) * 100) / 100 };
+  }
+  return best;
+}
+
+async function tariffWbCountry(iso3, year) {
+  return cachedJson(`tariff:wb-country:${iso3}:${year}`, 12 * 3600_000, false, async () => {
+    const ids = [TARIFF_MFN_INDICATOR, "NE.EXP.GNFS.CD", "NE.IMP.GNFS.CD"];
+    const dimensions = encodeURIComponent(JSON.stringify({ country: [iso3], indicator: ids }));
+    const payload = await fetchJson(
+      `https://api.db.nomics.world/v22/series/WB/WDI?dimensions=${dimensions}&observations=1`,
+      20000,
+    );
+    const docs = payload && payload.series && Array.isArray(payload.series.docs) ? payload.series.docs : [];
+    const out = {};
+    for (const d of docs) {
+      const id = d && d.dimensions && d.dimensions.indicator;
+      if (id) out[id] = seriesLatestAtOrBefore(d, year);
+    }
+    return {
+      status: "connected",
+      iso3,
+      year,
+      fetchedAt: new Date().toISOString(),
+      source: "World Bank WDI via DBnomics · WITS / UNCTAD TRAINS tariff statistics",
+      mfn: out[TARIFF_MFN_INDICATOR] || null,
+      exportsGoodsServices: out["NE.EXP.GNFS.CD"] || null,
+      importsGoodsServices: out["NE.IMP.GNFS.CD"] || null,
+    };
+  });
+}
+
+async function comtradeRequest(params) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+  }
+  const url = `https://comtradeapi.un.org/public/v1/preview/C/A/HS?${qs.toString()}`;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const payload = await fetchJson(url, 18000, { accept: "application/json" });
+      if (payload && payload.error) throw new Error(String(payload.error));
+      if (payload && payload.statusCode === 429) throw new Error("Comtrade rate limit");
+      return Array.isArray(payload && payload.data) ? payload.data : [];
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) await sleep(2200);
+    }
+  }
+  throw lastErr || new Error("UN Comtrade request failed");
+}
+
+function comtradeValue(row) {
+  if (!row) return null;
+  const n = Number(row.primaryValue != null ? row.primaryValue : row.cifvalue != null ? row.cifvalue : row.fobvalue);
+  return Number.isFinite(n) ? n : null;
+}
+
+async function tariffOverview(env, year, force) {
+  const [meta, wb] = await Promise.all([tariffMeta(), tariffWbMap()]);
+  return {
+    status: "connected",
+    year,
+    fetchedAt: new Date().toISOString(),
+    countries: meta.countries,
+    reporters: meta.byIso3,
+    tariffs: wb.tariffsByYear[String(year)] || {},
+    latestTariffs: wb.latestByIso3,
+    tariffProvider: {
+      indicator: wb.indicator,
+      indicatorName: wb.indicatorName,
+      unit: wb.unit,
+      source: wb.source,
+      fetchedAt: wb.fetchedAt,
+      providerUpdated: wb.providerUpdated,
+      year: Number(year),
+    },
+    agreements: TARIFF_AGREEMENTS,
+    sources: [
+      { name: "World Bank WDI / WITS / UNCTAD TRAINS", url: "https://wits.worldbank.org/", use: "Country-level simple average applied MFN tariff" },
+      { name: "UN Comtrade", url: "https://comtradeplus.un.org/", use: "Bilateral trade flows on demand" },
+      { name: "Natural Earth", url: "https://www.naturalearthdata.com/", use: "Country boundaries" },
+    ],
+    writes: 0,
+  };
+}
+
+async function tariffCountry(iso3, year) {
+  const meta = await tariffMeta();
+  const reporter = meta.byIso3[iso3];
+  const info = meta.countries[iso3] || { iso3, iso2: "", name: iso3, region: "" };
+  let wb = null;
+  let wbError = "";
+  try {
+    wb = await tariffWbCountry(iso3, year);
+  } catch (err) {
+    wbError = String((err && err.message) || err);
+  }
+  let trade = null;
+  let tradeError = "";
+  if (reporter) {
+    try {
+      const rows = await comtradeRequest({ reporterCode: reporter.code, period: year, flowCode: "X,M", cmdCode: "TOTAL" });
+      const exportRows = rows.filter((r) => r && r.flowCode === "X");
+      const importRows = rows.filter((r) => r && r.flowCode === "M");
+      const worldOf = (list) => {
+        const row = list.find((r) => Number(r.partnerCode) === 0);
+        return row ? comtradeValue(row) : null;
+      };
+      const partnersOf = (list) => {
+        const out = [];
+        for (const r of list) {
+          const code = Number(r.partnerCode);
+          if (!code || code >= 900) continue;
+          const partnerIso = meta.byCode[String(code)];
+          const value = comtradeValue(r);
+          if (!partnerIso || value === null || value <= 0 || partnerIso === iso3) continue;
+          const pInfo = meta.countries[partnerIso];
+          out.push({ iso3: partnerIso, name: (pInfo && pInfo.name) || r.partnerDesc || partnerIso, value });
+        }
+        out.sort((a, b) => b.value - a.value);
+        return out;
+      };
+      const exportPartners = partnersOf(exportRows);
+      const importPartners = partnersOf(importRows);
+      const exportsTotal = worldOf(exportRows);
+      const importsTotal = worldOf(importRows);
+      trade = {
+        status: "connected",
+        year,
+        reporterCode: reporter.code,
+        reportedBy: info.name,
+        currency: "USD",
+        exports: { value: exportsTotal, partners: exportPartners.slice(0, 15), partnerCount: exportPartners.length, basis: "Exports reported by the selected country (FOB, total goods)" },
+        imports: { value: importsTotal, partners: importPartners.slice(0, 15), partnerCount: importPartners.length, basis: "Imports reported by the selected country (CIF, total goods)" },
+        balance: exportsTotal !== null && importsTotal !== null ? exportsTotal - importsTotal : null,
+        source: "UN Comtrade public preview API · HS total merchandise trade (TOTAL)",
+        sourceUrl: `https://comtradeplus.un.org/TradeFlow?Frequency=A&Flows=X,M&CommodityCodes=TOTAL&Partners=0&Reporters=${reporter.code}&Periods=${year}&AggregateOn=World`,
+        fetchedAt: new Date().toISOString(),
+      };
+    } catch (err) {
+      tradeError = String((err && err.message) || err);
+    }
+  } else {
+    tradeError = "No current UN Comtrade reporter code is available for this economy.";
+  }
+  const limitations = [];
+  if (!reporter) limitations.push("This economy has no current UN Comtrade reporter code in the reference list.");
+  if (tradeError) limitations.push(`UN Comtrade trade flow unavailable: ${tradeError}`);
+  if (wbError) limitations.push(`World Bank tariff data unavailable: ${wbError}`);
+  if (!wb || !wb.mfn) limitations.push("No simple average applied MFN tariff observation is available at or before the selected year.");
+  limitations.push("The World Bank tariff figure is a country-level simple average applied MFN rate for all products. It is not a product-specific legal rate and not a bilateral preferential rate.");
+  limitations.push("Export and import totals and partner rankings come from the selected reporter. Mirror statistics from the partner can differ.");
+  const agreements = TARIFF_AGREEMENTS.filter((a) => a.participants.includes(iso3));
+  return {
+    status: trade || wb ? "connected" : "unavailable",
+    iso3,
+    year,
+    fetchedAt: new Date().toISOString(),
+    profile: { iso3, iso2: info.iso2 || "", name: info.name || iso3, region: info.region || "", income: info.income || "", reporterCode: reporter ? reporter.code : null },
+    trade,
+    tradeError,
+    tariff: wb && wb.mfn ? { indicator: TARIFF_MFN_INDICATOR, indicatorName: "Simple average applied MFN tariff, all products", value: wb.mfn.value, observedYear: wb.mfn.year, unit: "%", source: wb.source, fetchedAt: wb.fetchedAt } : null,
+    wbGoodsServices: wb ? { exports: wb.exportsGoodsServices, imports: wb.importsGoodsServices, source: "World Bank WDI (NE.EXP.GNFS.CD, NE.IMP.GNFS.CD)" } : null,
+    agreements,
+    limitations,
+    sources: [
+      "UN Comtrade public preview API (https://comtradeplus.un.org/)",
+      "World Bank WDI via DBnomics · WITS / UNCTAD TRAINS tariff statistics",
+    ],
+    writes: 0,
+  };
+}
+
+async function tariffBilateral(aIso, bIso, year) {
+  const meta = await tariffMeta();
+  const a = meta.byIso3[aIso];
+  const b = meta.byIso3[bIso];
+  const infoA = meta.countries[aIso] || { iso3: aIso, name: aIso, iso2: "" };
+  const infoB = meta.countries[bIso] || { iso3: bIso, name: bIso, iso2: "" };
+  const flows = [];
+  const limitations = [];
+  let aRows = [];
+  let bRows = [];
+  let aError = "";
+  let bError = "";
+  if (a && b) {
+    try {
+      aRows = await comtradeRequest({ reporterCode: a.code, partnerCode: b.code, period: year, flowCode: "X,M", cmdCode: "TOTAL" });
+    } catch (err) {
+      aError = String((err && err.message) || err);
+    }
+    await sleep(1100);
+    try {
+      bRows = await comtradeRequest({ reporterCode: b.code, partnerCode: a.code, period: year, flowCode: "X,M", cmdCode: "TOTAL" });
+    } catch (err) {
+      bError = String((err && err.message) || err);
+    }
+  } else {
+    if (!a) aError = "No current UN Comtrade reporter code for " + aIso;
+    if (!b) bError = "No current UN Comtrade reporter code for " + bIso;
+  }
+  const pick = (rows, flow) => {
+    const row = (rows || []).find((r) => r && r.flowCode === flow);
+    return row ? comtradeValue(row) : null;
+  };
+  const addFlow = (key, label, from, reporter, partner, value, flow, basis) => {
+    flows.push({ key, label, from, reporterIso: reporter, partnerIso: partner, value, currency: "USD", year, flow, basis, source: "UN Comtrade public preview API", status: value === null ? "unavailable" : "connected" });
+  };
+  addFlow("a_exports_b", `${infoA.name} exports to ${infoB.name}`, aIso, aIso, bIso, pick(aRows, "X"), "X", "Exports reported by " + infoA.name + " (FOB)");
+  addFlow("a_imports_b", `${infoA.name} imports from ${infoB.name}`, bIso, aIso, bIso, pick(aRows, "M"), "M", "Imports reported by " + infoA.name + " (CIF)");
+  addFlow("b_exports_a", `${infoB.name} exports to ${infoA.name}`, bIso, bIso, aIso, pick(bRows, "X"), "X", "Exports reported by " + infoB.name + " (FOB)");
+  addFlow("b_imports_a", `${infoB.name} imports from ${infoA.name}`, aIso, bIso, aIso, pick(bRows, "M"), "M", "Imports reported by " + infoB.name + " (CIF)");
+  const exAB = pick(aRows, "X");
+  const imAB = pick(aRows, "M");
+  const exBA = pick(bRows, "X");
+  const imBA = pick(bRows, "M");
+  const balanceFromA = exAB !== null && imAB !== null ? exAB - imAB : null;
+  if (aError) limitations.push(`Flows reported by ${infoA.name} unavailable: ${aError}`);
+  if (bError) limitations.push(`Flows reported by ${infoB.name} unavailable: ${bError}`);
+  let tariffA = null;
+  let tariffB = null;
+  try {
+    const wa = await tariffWbCountry(aIso, year);
+    if (wa.mfn) tariffA = { iso3: aIso, name: infoA.name, value: wa.mfn.value, year: wa.mfn.year, unit: "%", indicator: TARIFF_MFN_INDICATOR };
+  } catch {
+    /* tariff optional */
+  }
+  try {
+    const wbB = await tariffWbCountry(bIso, year);
+    if (wbB.mfn) tariffB = { iso3: bIso, name: infoB.name, value: wbB.mfn.value, year: wbB.mfn.year, unit: "%", indicator: TARIFF_MFN_INDICATOR };
+  } catch {
+    /* tariff optional */
+  }
+  const agreements = TARIFF_AGREEMENTS.filter((ag) => ag.participants.includes(aIso) && ag.participants.includes(bIso));
+  limitations.push("Import and export figures can differ between reporters because of valuation (CIF/FOB), timing, transshipment, customs procedures and revisions. Each figure keeps its reporting country; no silent reconciliation is applied.");
+  limitations.push("Country tariff values are simple average applied MFN rates for all products. They are not the bilateral rate for a specific product. Preferential treatment requires eligibility and origin evidence.");
+  return {
+    status: flows.some((f) => f.value !== null) ? "connected" : "unavailable",
+    year,
+    fetchedAt: new Date().toISOString(),
+    a: { iso3: aIso, iso2: infoA.iso2 || "", name: infoA.name || aIso, reporterCode: a ? a.code : null },
+    b: { iso3: bIso, iso2: infoB.iso2 || "", name: infoB.name || bIso, reporterCode: b ? b.code : null },
+    flows,
+    balanceFromA: { value: balanceFromA, reporter: aIso, period: year, currency: "USD", note: `Balance calculated from ${infoA.name}'s reported exports and imports. The partner-side view may differ.` },
+    tariffProfiles: [tariffA, tariffB].filter(Boolean),
+    agreements,
+    reconciliation: "The two reporters' figures are shown separately. Differences are normal and are not averaged or silently combined.",
+    limitations,
+    sources: [
+      "UN Comtrade public preview API (exports and imports for reporter/partner pair)",
+      "World Bank WDI via DBnomics · WITS / UNCTAD TRAINS tariff statistics",
+    ],
+    writes: 0,
+  };
+}
+
+async function tariffProduct(importer, origin, hs, year) {
+  const meta = await tariffMeta();
+  const imp = meta.byIso3[importer];
+  const org = meta.byIso3[origin];
+  const infoImp = meta.countries[importer] || { name: importer };
+  const infoOrg = meta.countries[origin] || { name: origin };
+  const limitations = [];
+  let trade = { status: "unavailable", message: "Product-level trade flow unavailable." };
+  if (imp && org) {
+    try {
+      const rows = await comtradeRequest({ reporterCode: imp.code, partnerCode: org.code, period: year, flowCode: "M", cmdCode: hs });
+      const row = rows.find((r) => r && Number(r.partnerCode) === org.code) || rows[0];
+      const value = comtradeValue(row);
+      if (value !== null) {
+        trade = {
+          status: "connected",
+          value,
+          currency: "USD",
+          year,
+          hs,
+          classification: (row && row.classificationCode) || "H6",
+          importerReported: true,
+          reporter: importer,
+          partner: origin,
+          basis: "Imports reported by the importing country (CIF)",
+          source: "UN Comtrade public preview API",
+          sourceUrl: `https://comtradeplus.un.org/TradeFlow?Frequency=A&Flows=M&CommodityCodes=${hs}&Partners=${org.code}&Reporters=${imp.code}&Periods=${year}&AggregateOn=World`,
+          fetchedAt: new Date().toISOString(),
+        };
+      } else {
+        trade = { status: "unavailable", message: `UN Comtrade returned no product flow for HS ${hs} from ${origin} to ${importer} in ${year}. The HS classification or reporting year may not match. Try another year or HS code.` };
+        limitations.push(trade.message);
+      }
+    } catch (err) {
+      limitations.push(`UN Comtrade product flow unavailable: ${String((err && err.message) || err)}`);
+    }
+  } else {
+    limitations.push("No current UN Comtrade reporter code for the importing or origin economy.");
+  }
+  let wb = null;
+  try {
+    wb = await tariffWbCountry(importer, year);
+  } catch {
+    limitations.push("World Bank tariff data unavailable for the importing country.");
+  }
+  const mfn = wb && wb.mfn ? { value: wb.mfn.value, year: wb.mfn.year, unit: "%" } : null;
+  limitations.push("Product-specific MFN and preferential tariff lines are not supplied by the connected keyless providers. The MFN value shown is the importing country's simple average applied MFN tariff for all products, not the legal rate for this HS code.");
+  limitations.push("A preferential rate is never assumed. Eligibility depends on the applicable agreement, origin rules and evidence.");
+  return {
+    status: trade.status === "connected" || mfn ? "connected" : "unavailable",
+    year,
+    hs,
+    fetchedAt: new Date().toISOString(),
+    importer: { iso3: importer, name: infoImp.name || importer, iso2: infoImp.iso2 || "", reporterCode: imp ? imp.code : null },
+    origin: { iso3: origin, name: infoOrg.name || origin, iso2: infoOrg.iso2 || "", reporterCode: org ? org.code : null },
+    trade,
+    tariff: {
+      mfnSimpleAverage: mfn
+        ? { ...mfn, scope: "Country-level simple average applied MFN tariff, all products", source: "World Bank WDI via DBnomics · WITS / UNCTAD TRAINS", indicator: TARIFF_MFN_INDICATOR }
+        : { status: "unavailable", message: "No simple average applied MFN tariff observation at or before the selected year." },
+      productSpecific: { status: "unavailable", message: "No keyless product-level tariff-line provider is connected. Use the official national tariff schedule or WTO/WITS tariff database for the legal rate." },
+      preferential: { status: "unavailable", message: "Not assumed. Check the trade agreement and rules of origin before applying a preferential rate." },
+      additionalDuties: { status: "unavailable", message: "Anti-dumping, countervailing, safeguard and other additional duties must be checked in official sources." },
+      dutyFormat: "Ad valorem percentage (country average). Specific and compound duties are not provided.",
+    },
+    agreements: TARIFF_AGREEMENTS.filter((a) => a.participants.includes(importer) && a.participants.includes(origin)),
+    limitations,
+    sources: ["UN Comtrade public preview API", "World Bank WDI via DBnomics · WITS / UNCTAD TRAINS tariff statistics"],
+    writes: 0,
+  };
+}
+
+function policyMeasureType(title) {
+  const t = String(title || "").toLowerCase();
+  if (/postponement|extension of comment|comment period|hearing|meeting/.test(t)) return "Procedural notice";
+  if (/antidumping|anti-dumping/.test(t)) return "Anti-dumping duty notice";
+  if (/countervailing/.test(t)) return "Countervailing duty notice";
+  if (/safeguard/.test(t)) return "Safeguard measure notice";
+  if (/exclusion/.test(t)) return "Exclusion / exemption notice";
+  if (/increase|raise|raising|additional/.test(t) && /tariff|duty|duties/.test(t)) return "Tariff increase notice";
+  if (/reduction|reduce|lower/.test(t) && /tariff|duty|duties/.test(t)) return "Tariff reduction notice";
+  if (/suspension|suspend/.test(t)) return "Suspension notice";
+  if (/agreement/.test(t)) return "Trade agreement notice";
+  return "Tariff / trade measure notice";
+}
+
+async function tariffPolicy(force) {
+  return cachedJson("tariff:policy-v1", 30 * 60_000, force, async () => {
+    const fields = ["title", "publication_date", "html_url", "agencies", "type", "abstract", "document_number"]
+      .map((f) => `fields%5B%5D=${encodeURIComponent(f)}`)
+      .join("&");
+    const url = `https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D=tariff&per_page=20&order=newest&${fields}`;
+    const payload = await fetchJson(url, 16000);
+    const rows = Array.isArray(payload && payload.results) ? payload.results : [];
+    const items = rows.map((r) => ({
+      id: r.document_number || r.html_url,
+      title: String(r.title || "").slice(0, 240),
+      measureType: policyMeasureType(r.title),
+      affectedCountry: "Not identified in the feed",
+      tradingPartner: "Not identified in the feed",
+      productHs: "Not identified in the feed",
+      previousMeasure: "Not stated in feed summary",
+      newMeasure: policyMeasureType(r.title),
+      announcementDate: r.publication_date || "",
+      effectiveDate: "Not supplied by feed — verify in the official notice",
+      status: "Published notice — verify whether in force",
+      officialSource: "US Federal Register",
+      sourceUrl: r.html_url || "",
+      lastVerified: new Date().toISOString(),
+      agency: Array.isArray(r.agencies) && r.agencies.length ? r.agencies.map((a) => a.name).filter(Boolean).join(", ") : "",
+      documentType: r.type || "",
+    }));
+    return {
+      status: items.length ? "connected" : "unavailable",
+      fetchedAt: new Date().toISOString(),
+      source: "US Federal Register API · documents matching 'tariff'",
+      sourceUrl: "https://www.federalregister.gov/" ,
+      coverage: "United States federal trade and tariff notices only. Other governments and WTO notifications are not covered by this feed.",
+      note: "Feed entries are published notices. A notice can be a proposal, a procedural step or a final action. Publication is not proof that a measure is in force. Do not treat it as an effective tariff change before checking the official source and effective date.",
+      items,
+      writes: 0,
+    };
+  });
+}
+
+async function tariffRequest(url, env) {
+  const view = (url.searchParams.get("view") || "overview").toLowerCase();
+  const force = url.searchParams.get("refresh") === "1";
+  if (view === "overview") return tariffOverview(env, tariffYear(url.searchParams.get("year")), force);
+  if (view === "agreements") return { status: "connected", fetchedAt: new Date().toISOString(), source: "Official agreement pages (reference list)", items: TARIFF_AGREEMENTS, writes: 0 };
+  if (view === "policy") return tariffPolicy(force);
+  const iso = (url.searchParams.get("iso") || "").trim().toUpperCase();
+  if (view === "country") {
+    if (!/^[A-Z]{3}$/.test(iso)) return { status: "error", message: "iso must be a 3-letter country code" };
+    return tariffCountry(iso, tariffYear(url.searchParams.get("year")));
+  }
+  if (view === "bilateral") {
+    const a = (url.searchParams.get("a") || "").trim().toUpperCase();
+    const b = (url.searchParams.get("b") || "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(a) || !/^[A-Z]{3}$/.test(b)) return { status: "error", message: "a and b must be 3-letter country codes" };
+    if (a === b) return { status: "error", message: "Choose two different countries" };
+    return tariffBilateral(a, b, tariffYear(url.searchParams.get("year")));
+  }
+  if (view === "product") {
+    const importer = (url.searchParams.get("importer") || "").trim().toUpperCase();
+    const origin = (url.searchParams.get("origin") || "").trim().toUpperCase();
+    const hs = (url.searchParams.get("hs") || "").trim();
+    if (!/^[A-Z]{3}$/.test(importer) || !/^[A-Z]{3}$/.test(origin)) return { status: "error", message: "importer and origin must be 3-letter country codes" };
+    if (!/^\d{4,8}$/.test(hs)) return { status: "error", message: "hs must be a 4 to 8 digit HS code" };
+    return tariffProduct(importer, origin, hs, tariffYear(url.searchParams.get("year")));
+  }
+  return { status: "error", message: "Unknown tariff view" };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -2905,6 +3503,12 @@ export default {
         }
         if (view === "news") return json(await ipoNews(force, env));
         return json({ status: "error", message: "Unknown IPO view" }, 400);
+      }
+
+      if (url.pathname === "/api/tariff") {
+        const out = await tariffRequest(url, env);
+        if (out && out.status === "error") return json(out, 400);
+        return json(out);
       }
 
       if (url.pathname === "/api/wb") {

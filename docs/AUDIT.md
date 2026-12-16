@@ -42,6 +42,7 @@ Everything else was missing from GitHub.
 | Market sessions and regional intelligence | Exists (computed in frontend, no server storage) |
 | Corporate and company intelligence | **No source exists.** Not built. |
 | Stored market/economic history in D1 | **No schema or job exists.** Not built. |
+| Tariff Intelligence (Section 7) | **Built in this change.** `src/tariff.ts`, `src/tariff.css`, `src/tariffData.ts`, `/api/tariff` read-only views, tests and `docs/TARIFF_INTELLIGENCE.md`. Reference DDL is in `database/schema.sql`; no D1 tables were created or written and no write budget is used by map interactions. |
 
 No code was invented for the two missing items. The repository is structured so
 they can be added later as new tables and new jobs without touching existing data.

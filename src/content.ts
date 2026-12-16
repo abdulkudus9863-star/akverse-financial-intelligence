@@ -14,7 +14,8 @@ export type SectionId =
   | "market"
   | "journal"
   | "about"
-  | "global";
+  | "global"
+  | "tariff-intelligence";
 
 export const SECTIONS: { id: SectionId; label: string; index: string; title: string; camera: string }[] = [
   { id: "home", label: "Home", index: "00", title: "Trading Studio", camera: "STUDIO" },
@@ -24,7 +25,8 @@ export const SECTIONS: { id: SectionId; label: string; index: string; title: str
   { id: "market", label: "Market Studio", index: "04", title: "Market Studio", camera: "TERMINAL" },
   { id: "journal", label: "Journal", index: "05", title: "Research Journal", camera: "ARCHIVE" },
   { id: "global", label: "Global", index: "06", title: "AKVERSE Global", camera: "ORBIT" },
-  { id: "about", label: "About", index: "07", title: "About", camera: "STUDIO" },
+  { id: "tariff-intelligence", label: "Tariff Intelligence", index: "07", title: "Tariff Intelligence", camera: "ORBIT" },
+  { id: "about", label: "About", index: "08", title: "About", camera: "STUDIO" },
 ];
 
 export const HERO = {
