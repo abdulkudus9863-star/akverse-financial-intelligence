@@ -25,7 +25,10 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --max-time 180 "${{ inputs.url }}" -o /tmp/akverse-source.tar.gz
-          tar -tzf /tmp/akverse-source.tar.gz | head -50
+          echo "size=$(stat -c%s /tmp/akverse-source.tar.gz)"
+          gzip -t /tmp/akverse-source.tar.gz
+          tar -tzf /tmp/akverse-source.tar.gz > /tmp/akverse-list.txt
+          echo "entries=$(wc -l < /tmp/akverse-list.txt)"
           tar -xzf /tmp/akverse-source.tar.gz -C .
       - name: Commit source tree
         run: |
