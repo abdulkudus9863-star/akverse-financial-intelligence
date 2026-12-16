@@ -1,0 +1,41 @@
+name: One-time source import
+
+# Temporary workflow used once to import the full source tree from the
+# Freebuff workspace preview into this repository. Delete it after import.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: HTTPS URL of the source tarball
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and unpack source
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 180 "${{ inputs.url }}" -o /tmp/akverse-source.tar.gz
+          tar -tzf /tmp/akverse-source.tar.gz | head -50
+          tar -xzf /tmp/akverse-source.tar.gz -C .
+      - name: Commit source tree
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing new to import."
+            exit 0
+          fi
+          git commit -m "Import complete AKVERSE GLOBAL source tree"
+          git push origin HEAD:main
