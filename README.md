@@ -1,19 +1,55 @@
-# akverse-ipo-sync
+# AKVERSE GLOBAL — Unified Repository
 
-Timed pinger for the AKVERSE GLOBAL IPO TRACKER background data collection.
+Single source-code repository for the **AKVERSE GLOBAL** platform by Abdul Kudus.
 
-The site host cannot run timed jobs. This repository's GitHub Actions workflow calls the live site's sync links every 10 minutes, so deals, India issues and news keep updating in the site database even when nobody has the page open.
+AKVERSE GLOBAL is a Vite + TypeScript + three.js frontend served by a single
+Cloudflare Worker (`worker.js`) that also provides read-only data APIs and a
+D1-backed background sync for IPO intelligence. The same Worker runs on
+Freebuff Sites (current live host) and can run on your own Cloudflare account.
 
-The workflow first reads https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=sync and runs the collection steps only when the response contains `"lowWrite":true`. That flag marks the worker that writes only new, changed or removed rows, so an older worker cannot use up the free daily database write allowance.
+## What is in this repository
 
-- Calendar and history: https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=calendar
-- India: https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=india
-- News: https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=run&stage=news
+| Area | Path | Status |
+| --- | --- | --- |
+| Frontend application (3D Earth, markets, economic intelligence, historical economy, IPO intelligence, news, research) | `src/`, `index.html`, `public/` | Working source |
+| Site Worker and public read APIs (`/api/*`) | `worker.js` | Working source, hardened |
+| IPO database layer and sync (D1) | `worker.js` (`IPO_*`, `sync*`) | Working source, low-write |
+| Background sync runner (independent jobs) | `sync/` | New, tested |
+| Database schema reference | `database/schema.sql` | Read-safe, no destructive SQL |
+| Tests | `tests/` | 25 tests, all executed and passing |
+| GitHub Actions (CI + scheduled sync) | `.github/workflows/` | Configured |
+| Documentation | `docs/` | Included |
+| Hosting config | `sites.manifest.json` (Freebuff), `wrangler.toml` (Cloudflare) | Included |
 
-Each link does only the work that is due (15 minutes for the current month, 10 minutes for India and news, one older month per hour for history back to last year), so extra calls are harmless. Older history months are stored when someone opens that month on the site.
+Planned modules that have **no source code in this repository yet** (corporate
+and company intelligence, D1 storage for markets and economic history) are
+listed in [docs/AUDIT.md](docs/AUDIT.md). They are not faked here.
 
-Check the stored copy, sync state and recent sync logs: https://akverse-trading-1lvlu5.freebuff.site/api/ipo?view=sync
+## Quick start
 
-The workflow also refreshes `heartbeat.txt` about every 20 days, because GitHub disables scheduled workflows after 60 days without repository activity.
+```bash
+npm ci
+npm run dev        # http://localhost:3000 — Vite dev server with the Worker API mirrored
+npm run typecheck  # TypeScript check
+npm run build      # typecheck + production build into dist/
+npm test           # Worker + sync runner tests (node:test, in-memory SQLite)
+```
 
-To stop the background collection, disable the workflow in the Actions tab (or delete the repository).
+Node 20 or newer is required. `npm test` uses Node's built-in `node:sqlite`.
+
+## Documentation
+
+- [docs/AUDIT.md](docs/AUDIT.md) — what existed, what was missing, what was found in the write audit
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — modules, directories and data flow
+- [docs/SYNC.md](docs/SYNC.md) — independent sync jobs, write budget, dry-run, locks, health
+- [docs/API.md](docs/API.md) — public and private endpoints
+- [docs/SECURITY.md](docs/SECURITY.md) — credentials, signing, rate limits
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — local, Freebuff Sites, Cloudflare, GitHub Actions
+
+## Production status
+
+The Freebuff-hosted live site (`https://akverse-trading-1lvlu5.freebuff.site`) is
+paused by the host for reaching the free daily database row-write limit. This
+repository keeps the existing production URL and data untouched. See
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the safe deploy steps once the
+host clears the pause.

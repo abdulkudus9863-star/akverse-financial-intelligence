@@ -1,0 +1,66 @@
+# API reference
+
+All endpoints are same-origin `GET` unless noted. Errors return JSON
+`{ "status": "error", "message": "..." }` with a 4xx/5xx status. Responses carry
+their source and fetch time; failed upstream calls return `unavailable` and
+never invented values. Rate limit: 240 requests/minute per IP on read routes,
+30/minute on sync routes (in-memory per Worker isolate).
+
+## Public read-only endpoints
+
+| Endpoint | Module | Notes |
+| --- | --- | --- |
+| `GET /api/news` | News | RSS feeds; `refresh=1` refreshes edge cache |
+| `GET /api/market?symbols=A,B` | Markets | Whitelisted symbols, max 12; edge cache 2 min |
+| `GET /api/history?symbol=&range=&interval=` | Markets | Yahoo daily/interval history; whitelisted symbols |
+| `GET /api/calendar` | Economic Intelligence | TradingView calendar, ForexFactory fallback; cache 2 min |
+| `GET /api/ipo?view=calendar&month=YYYY-MM` | IPO | Stored month or edge-cached live copy; never writes |
+| `GET /api/ipo?view=india` | IPO | Stored India issues or edge-cached live copy; never writes |
+| `GET /api/ipo?view=overview` | IPO | Year-to-date summary from stored/cached months |
+| `GET /api/ipo?view=news` | IPO | Stored IPO headlines or edge-cached live copy; never writes |
+| `GET /api/ipo?view=px&symbol=&from=` | IPO | Historical price for an IPO symbol |
+| `GET /api/ipo?view=sec&ticker=` | IPO | SEC filings for a ticker |
+| `GET /api/ipo?view=sync` | Operations | Alias of `/api/sync/status` |
+| `GET /api/sync/status` | Operations | Stored months, row counts, budget, last success, recent logs |
+| `GET /api/health` | Operations | Database, budget, last success per source, last run |
+| `GET /api/wb?meta=countries` / `?country=ISO3&bundle=1` / `?indicator=&year=&map=1` | Historical Economy | World Bank data; cache only |
+
+Input validation: month must be `YYYY-MM` in 1980–2035; symbols and tickers are
+whitelisted or checked with a strict pattern; stage must be `calendar`, `india`,
+`news` or `all`; unsupported indicators or years return 400.
+
+## Private write endpoints (require `SYNC_TOKEN`)
+
+| Endpoint | Notes |
+| --- | --- |
+| `GET /api/sync/run?stage=calendar\|india\|news\|all[&dryRun=1]` | Runs due work for the stage |
+| `GET /api/ipo?view=run&stage=...` | Same as above, kept for compatibility with the old workflow |
+
+Authentication (either one):
+
+- Header `x-akverse-token: <SYNC_TOKEN>` (or `Authorization: Bearer <SYNC_TOKEN>`)
+- Signed request:
+  - `x-akverse-timestamp: <unix ms>` (must be within 5 minutes of server time)
+  - `x-akverse-signature: hex(HMAC-SHA256(SYNC_TOKEN, "<timestamp>\n<METHOD>\n<pathname><search>"))`
+
+Status codes: `401` missing/invalid credentials, `503` `SYNC_TOKEN` not set on
+the site, `429` rate limit, `400` bad parameters.
+
+Response fields for `run`:
+
+```json
+{
+  "status": "connected | busy | budget-exhausted | no-database",
+  "stage": "calendar",
+  "dryRun": false,
+  "summary": ["calendar 2026-12: 12 deals, 3 changed"],
+  "writes": 42,
+  "budget": { "day": "2026-12-16", "limit": 8000, "used": 120, "remaining": 7880 },
+  "at": "2026-12-16T01:40:00.000Z"
+}
+```
+
+With `dryRun=1`: `writes: 0`, `estimatedWrites`, `statements` (no data changes).
+
+`GET /api/sync/status` includes `lowWrite: true` when the low-write Worker is
+live; the sync runner uses this flag before starting write jobs.

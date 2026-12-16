@@ -1,0 +1,27 @@
+# Optional independent deployment on Cloudflare Workers (not Freebuff Sites).
+# Freebuff Sites keeps using sites.manifest.json. This file lets the same Worker
+# and D1 schema run on your own Cloudflare account once the pause is lifted or
+# you decide to migrate. Nothing here touches the live Freebuff site until you
+# run `wrangler deploy` yourself.
+
+name = "akverse-global"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[vars]
+# Non-secret settings. Set SYNC_TOKEN with `wrangler secret put SYNC_TOKEN`.
+SYNC_DAILY_WRITE_BUDGET = "8000"
+SYNC_MAX_WRITES_PER_RUN = "300"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "akverse-global"
+# Create a database with `wrangler d1 create akverse-global` and paste its id here.
+# Use a NEW database for migration testing; do not point this at the live Freebuff D1.
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

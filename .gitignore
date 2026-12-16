@@ -1,0 +1,13 @@
+node_modules/
+dist/
+shots/
+files/
+*.log
+.DS_Store
+.env
+.env.local
+.env.*.local
+.sync-out/
+.sync-state/
+sync/state/
+.tmp/

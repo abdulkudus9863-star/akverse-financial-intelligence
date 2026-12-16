@@ -1,0 +1,4 @@
+siteId: 6f18aa87-ce38-4409-9007-efff118957ef
+name: AKVERSE TRADING
+preview: https://akverse-trading-1lvlu5-preview.freebuff.site
+production: https://akverse-trading-1lvlu5.freebuff.site

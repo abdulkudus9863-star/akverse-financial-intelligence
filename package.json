@@ -1,0 +1,28 @@
+{
+  "name": "akverse-global",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "AKVERSE GLOBAL — Global market intelligence platform: 3D Earth, global markets, economic intelligence, historical economic earth, IPO intelligence, news and research.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "sync": "node sync/run.mjs",
+    "sync:dry": "node sync/run.mjs --all --dry-run",
+    "sync:status": "node sync/run.mjs --status"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "three": "0.169.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.169.0",
+    "typescript": "5.6.2",
+    "vite": "5.4.8"
+  }
+}
