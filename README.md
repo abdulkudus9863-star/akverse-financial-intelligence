@@ -1,8 +1,8 @@
-# AKVERSE GLOBAL — Unified Repository
+# AKVERSE FINANCIAL INTELLIGENCE
 
-Single source-code repository for the **AKVERSE GLOBAL** platform by Abdul Kudus.
+Single source-code repository for the **AKVERSE FINANCIAL INTELLIGENCE** platform by Abdul Kudus.
 
-AKVERSE GLOBAL is a Vite + TypeScript + three.js frontend served by a single
+AKVERSE FINANCIAL INTELLIGENCE is a Vite + TypeScript + three.js frontend served by a single
 Cloudflare Worker (`worker.js`) that also provides read-only data APIs and a
 D1-backed background sync for IPO intelligence. The same Worker runs on
 Freebuff Sites (current live host) and can run on your own Cloudflare account.
