@@ -61,8 +61,27 @@ function labelQuery(label: string): string {
 }
 
 /* ---------------- types (mirror of worker.js responses) ---------------- */
-type SearchItem = { cik: string; name: string; ticker: string; exchange: string };
-type CompanyRef = { cik: string; ticker: string; name: string };
+type SearchItem = {
+  kind?: string;
+  cik: string;
+  lei?: string;
+  name: string;
+  ticker: string;
+  symbol?: string;
+  exchange: string;
+  exchangeCode?: string;
+  region?: string;
+  source?: string;
+};
+type CompanyRef = {
+  kind: "sec" | "global";
+  cik: string;
+  lei: string;
+  symbol: string;
+  ticker: string;
+  name: string;
+  exchange: string;
+};
 type FlowVal = { value: number; end: string; start?: string; fy: number | null; form: string; filed: string; unit?: string; tag?: string };
 type Financials = {
   source: string;
@@ -83,21 +102,35 @@ type Derived = { value: number; currency?: string; unit?: string; basis: string 
 type Filing = { form: string; date: string; title: string; url: string; indexUrl: string };
 type Profile = {
   status: string;
+  kind?: string;
   fetchedAt: string;
   sources: { name: string; url: string; available?: boolean }[];
-  company: { cik: string; name: string; ticker: string; tickers: string[]; exchanges: string[] };
+  company: { cik: string; lei?: string; symbol?: string; name: string; ticker: string; tickers: string[]; exchanges: string[] };
   overview: {
     legalName: string;
+    lei?: string;
     cik: string;
     tickers: string[];
     exchanges: string[];
+    symbol?: string;
     sic: string;
     sicDescription: string;
     entityType: string;
     category: string;
     fiscalYearEnd: string;
     stateOfIncorporation: string;
+    jurisdiction?: string;
+    legalForm?: string;
+    entityCategory?: string;
+    registrationStatus?: string;
+    registeredAs?: string;
+    registeredAt?: string;
+    managingLou?: string;
+    registeredDate?: string;
+    registryUpdated?: string;
+    entityStatus?: string;
     headquarters: { street: string; city: string; region: string; country: string; zip: string };
+    legalAddress?: { street: string; city: string; region: string; country: string; zip: string };
     phone: string;
     website: string;
     investorWebsite: string;
@@ -125,10 +158,13 @@ type Parent = {
 type Child = { name: string; lei: string; jurisdiction: string; status: string; registration?: string };
 type Ownership = {
   status: string;
+  kind?: string;
+  symbol?: string;
+  lei?: string;
   fetchedAt: string;
   source: string;
   sourceUrl: string;
-  company: { cik: string; name: string; ticker: string };
+  company: { cik: string; lei?: string; name: string; ticker: string };
   entity: { lei: string; legalName: string; otherNames: string[]; jurisdiction: string; status: string; registration: string; matchScore: number | null; matchedOn: string } | null;
   matchedBy: string;
   parents: Parent[];
@@ -178,12 +214,12 @@ const TABS: { id: string; label: string; soon?: boolean }[] = [
 const EXCHANGES = ["All exchanges", "NYSE", "Nasdaq", "CBOE", "OTC", "TXSE", "Other"];
 
 const CAP_TAGS: { text: string; cls: string }[] = [
-  { text: "LIVE · SEC EDGAR", cls: "green" },
-  { text: "LIVE · SEC EDGAR XBRL", cls: "green" },
+  { text: "LIVE · SEC EDGAR + GLOBAL LISTINGS", cls: "green" },
+  { text: "LIVE · SEC XBRL + GLOBAL REGISTRY", cls: "green" },
   { text: "PARTIAL · GLEIF OWNERSHIP LINKS ONLY", cls: "amber" },
   { text: "LIVE · GLEIF", cls: "green" },
   { text: "COMING SOON", cls: "" },
-  { text: "LIVE · SEC XBRL + YAHOO PRICE", cls: "green" },
+  { text: "LIVE · SEC FINANCIALS (GLOBAL: PRICE ONLY)", cls: "green" },
   { text: "LIVE · RECENT SEC FILINGS", cls: "green" },
   { text: "COMING SOON", cls: "" },
   { text: "COMING SOON", cls: "" },
@@ -235,7 +271,7 @@ export function companyUniverseMarkup(): string {
 
         <div class="cu-notice" role="note">
           <i aria-hidden="true"></i>
-          <span><b>REAL COMPANY RECORDS FROM PUBLIC SOURCES.</b> Search, profiles, filings and comparison use SEC EDGAR data for US-listed companies. Ownership and subsidiary links come from GLEIF (control relationships, no percentages). Prices come from Yahoo Finance. Values are for research only, not investment advice.</span>
+          <span><b>REAL COMPANY RECORDS FROM PUBLIC SOURCES.</b> Search covers US-listed SEC registrants and global company listings. SEC records show SEC EDGAR profiles, XBRL financials, filings and comparison. Global companies show a Yahoo Finance listing and price, plus a GLEIF legal entity record and ownership links when a match is found (control relationships, no percentages). Financial statements are shown only where the source publishes them. Values are for research only, not investment advice.</span>
         </div>
 
         <div class="cu-workspace">
@@ -256,15 +292,15 @@ export function companyUniverseMarkup(): string {
           <div class="cu-pane" data-cu-pane="search" role="tabpanel">
             <div class="cu-pane-head">
               <div>
-                <div class="label">Global company discovery · SEC EDGAR</div>
+                <div class="label">Global company discovery · SEC EDGAR + Yahoo Finance + GLEIF</div>
                 <h3>Company search</h3>
-                <p class="cu-hint">Search US-listed SEC registrants by company name or ticker. Select a result to open its profile, ownership tree or comparison.</p>
+                <p class="cu-hint">Search US-listed SEC registrants and global company listings by name or ticker. Global listings open a profile with a Yahoo Finance price and, when matched, a GLEIF legal entity record.</p>
               </div>
-              <span class="tag green">LIVE · SEC EDGAR</span>
+              <span class="tag green">LIVE · SEC + GLOBAL</span>
             </div>
             <form class="cu-search" data-cu-search-form novalidate>
               <label class="cu-field cu-field-grow"><span>COMPANY NAME OR TICKER</span>
-                <input type="search" data-cu-query placeholder="For example, Apple or AAPL" autocomplete="off" maxlength="80" />
+                <input type="search" data-cu-query placeholder="For example, Apple, Toyota or NESN.SW" autocomplete="off" maxlength="80" />
               </label>
               <label class="cu-field"><span>EXCHANGE</span>
                 <select data-cu-exchange>${EXCHANGES.map((r) => `<option>${esc(r)}</option>`).join("")}</select>
@@ -273,13 +309,13 @@ export function companyUniverseMarkup(): string {
             </form>
             <div class="cu-result" data-cu-search-result aria-live="polite">
               <div class="cu-empty">
-                <b>SEARCH COMPANY RECORDS · SEC EDGAR</b>
-                <p>Type a company name or ticker and run a search. Results come from the SEC EDGAR list of US-listed registrants, cached for 24 hours.</p>
+                <b>SEARCH COMPANY RECORDS · SEC EDGAR + GLOBAL LISTINGS</b>
+                <p>Type a company name or ticker and run a search. SEC results come from the US-listed SEC registrant list. Global listings come from Yahoo Finance, for example Toyota (7203.T), Samsung (005930.KS) or Nestlé (NESN.SW). The Exchange filter applies to SEC listings only; keep All exchanges to include global listings.</p>
               </div>
             </div>
             <div class="cu-plan">
-              <div><span class="label">Result fields</span><p>Company name · Ticker · Exchange · SEC CIK. Profile adds headquarters, sector, financials and filings.</p></div>
-              <div><span class="label">Connected sources</span><p>SEC EDGAR (search, profiles, filings, XBRL financials) · GLEIF (ownership and subsidiaries) · Yahoo Finance (share price).</p></div>
+              <div><span class="label">Result fields</span><p>Name · Ticker · Exchange · SEC CIK or global listing. SEC profiles add headquarters, sector, financials and filings. Global profiles add a price, GLEIF legal entity details and ownership links when matched.</p></div>
+              <div><span class="label">Connected sources</span><p>SEC EDGAR (US registrants, XBRL financials, filings) · Yahoo Finance (global listings and share prices) · GLEIF (global legal entity registry, ownership and subsidiaries).</p></div>
             </div>
           </div>
 
@@ -287,11 +323,11 @@ export function companyUniverseMarkup(): string {
           <div class="cu-pane" data-cu-pane="profile" role="tabpanel" hidden>
             <div class="cu-pane-head">
               <div>
-                <div class="label">Company profile · SEC EDGAR</div>
+                <div class="label">Company profile · SEC EDGAR + GLOBAL REGISTRY</div>
                 <h3 data-cu-profile-name>NO COMPANY SELECTED</h3>
-                <p class="cu-hint" data-cu-profile-note>Search for a company and select a result to load its profile from SEC EDGAR.</p>
+                <p class="cu-hint" data-cu-profile-note>Search for a company and select a result to load its profile from SEC EDGAR or the global sources.</p>
               </div>
-              <span class="tag" data-cu-profile-tag>LIVE · SEC EDGAR</span>
+              <span class="tag" data-cu-profile-tag>LIVE · COMPANY DATA</span>
             </div>
             <div class="cu-profile-grid" data-cu-profile-body>
               <div class="cu-empty"><b>CHOOSE A COMPANY</b><p>Open Company Search and select a company. Its profile, financials, filings and latest price will load here.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>
@@ -353,7 +389,7 @@ export function companyUniverseMarkup(): string {
               <div>
                 <div class="label">Financial intelligence and comparison · SEC XBRL</div>
                 <h3>Company comparison</h3>
-                <p class="cu-hint">Add up to three companies by name or ticker. Each column shows the latest annual figures from SEC XBRL filings and the latest price from Yahoo Finance.</p>
+                <p class="cu-hint">Add up to three SEC-registered companies by name or ticker. Each column shows the latest annual figures from SEC XBRL filings and the latest price from Yahoo Finance. Global listings outside the SEC do not have XBRL financials here, so they are not added to this table.</p>
               </div>
               <span class="tag green">LIVE · SEC + YAHOO</span>
             </div>
@@ -394,7 +430,7 @@ export function companyUniverseMarkup(): string {
               <div>
                 <div class="label">Document and filing intelligence · SEC EDGAR</div>
                 <h3>Recent SEC filings</h3>
-                <p class="cu-hint">The latest annual, quarterly and current reports for the selected company, with direct links to SEC EDGAR. Full-text search of older filings is not connected yet.</p>
+                <p class="cu-hint">The latest annual, quarterly and current reports for the selected SEC registrant, with direct links to SEC EDGAR. Non-SEC global companies do not have SEC filings here. Full-text search of older filings is not connected yet.</p>
               </div>
               <span class="tag green">LIVE · RECENT FILINGS</span>
             </div>
@@ -490,7 +526,7 @@ export function mountCompanyUniverse(root: ParentNode): void {
           typeof (x as CompanyRef).name === "string",
       )
       .slice(0, 3)
-      .map((x) => ({ cik: x.cik, ticker: x.ticker, name: x.name }));
+      .map((x) => ({ kind: "sec" as const, cik: x.cik, lei: "", symbol: "", ticker: x.ticker, name: x.name, exchange: "" }));
   };
   const storedWatch = loadStore<unknown>(STORE_WATCH, []);
   let watchlists: WatchList[] = Array.isArray(storedWatch)
@@ -553,7 +589,7 @@ export function mountCompanyUniverse(root: ParentNode): void {
   const searchResult = $<HTMLElement>("[data-cu-search-result]");
 
   const searchPrompt = (): string =>
-    `<div class="cu-empty"><b>NO COMPANY SELECTED</b><p>Open Company Search and select a company to load live records from SEC EDGAR and GLEIF.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>`;
+    `<div class="cu-empty"><b>NO COMPANY SELECTED</b><p>Open Company Search and select a company to load live records from SEC EDGAR, Yahoo Finance and GLEIF.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>`;
 
   const renderSelectedBar = () => {
     if (!selected) {
@@ -562,31 +598,40 @@ export function mountCompanyUniverse(root: ParentNode): void {
       return;
     }
     selectedBar.hidden = false;
-    selectedName.textContent = `${selected.name}${selected.ticker ? ` · ${selected.ticker}` : ""} · CIK ${selected.cik}`;
+    selectedName.textContent = selected.kind === "global"
+      ? `${selected.name}${selected.ticker ? ` · ${selected.ticker}` : ""} · ${selected.lei ? `LEI ${selected.lei}` : "Global listing"}`
+      : `${selected.name}${selected.ticker ? ` · ${selected.ticker}` : ""} · CIK ${selected.cik}`;
   };
 
   /* ---------------- profile ---------------- */
   const renderProfile = () => {
     if (!selected) {
       profileName.textContent = "NO COMPANY SELECTED";
-      profileNote.textContent = "Search for a company and select a result to load its profile from SEC EDGAR.";
+      profileNote.textContent = "Search for a company and select a result to load its profile from SEC EDGAR or the global sources.";
       profileTag.className = "tag";
-      profileTag.textContent = "LIVE · SEC EDGAR";
+      profileTag.textContent = "LIVE · COMPANY DATA";
       profileBody.innerHTML = searchPrompt();
       return;
     }
     if (profileLoading && !profileData) {
       profileName.textContent = selected.name.toUpperCase();
-      profileNote.textContent = `Fetching SEC EDGAR profile, XBRL financials and latest price for ${selected.name}…`;
+      const globalLoading = selected.kind === "global";
+      profileNote.textContent = globalLoading
+        ? `Fetching global listing price and GLEIF registry record for ${selected.name}…`
+        : `Fetching SEC EDGAR profile, XBRL financials and latest price for ${selected.name}…`;
       profileTag.className = "tag amber";
-      profileTag.textContent = "LOADING · SEC EDGAR";
-      profileBody.innerHTML = `<div class="cu-empty"><b>LOADING PROFILE…</b><p>Reading SEC submissions, XBRL company facts and the latest share price for ${esc(selected.name)} (CIK ${esc(selected.cik)}).</p></div>`;
+      profileTag.textContent = globalLoading ? "LOADING · GLOBAL SOURCES" : "LOADING · SEC EDGAR";
+      profileBody.innerHTML = globalLoading
+        ? `<div class="cu-empty"><b>LOADING PROFILE…</b><p>Reading the Yahoo Finance listing and GLEIF legal entity record for ${esc(selected.name)} (${esc(selected.ticker)}).</p></div>`
+        : `<div class="cu-empty"><b>LOADING PROFILE…</b><p>Reading SEC submissions, XBRL company facts and the latest share price for ${esc(selected.name)} (CIK ${esc(selected.cik)}).</p></div>`;
       return;
     }
     if (profileError || !profileData || profileData.status === "not-found") {
       const msg = profileError || (profileData && profileData.message) || "Company profile is unavailable.";
       profileName.textContent = selected.name.toUpperCase();
-      profileNote.textContent = `Profile request for CIK ${selected.cik}.`;
+      profileNote.textContent = selected.kind === "global"
+        ? `Profile request for global listing ${selected.ticker || selected.name}.`
+        : `Profile request for CIK ${selected.cik}.`;
       profileTag.className = "tag amber";
       profileTag.textContent = "UNAVAILABLE";
       profileBody.innerHTML = `<div class="cu-empty"><b>PROFILE UNAVAILABLE</b><p>${esc(msg)}</p><div class="cu-actions"><button class="btn small" type="button" data-cu-retry-profile>TRY AGAIN</button><button class="btn small" type="button" data-cu-go-search>CHANGE COMPANY</button></div></div>`;
@@ -596,11 +641,15 @@ export function mountCompanyUniverse(root: ParentNode): void {
     const o = p.overview;
     const f = p.financials;
     const d = p.derived;
+    const isGlobal = p.kind === "global" || (!p.company.cik && Boolean(p.company.symbol || p.company.lei));
+    const globalName = p.company.ticker || p.company.lei || selected.ticker || selected.name;
     profileName.textContent = p.company.name.toUpperCase();
     const ex = p.company.exchanges.join(", ") || "Exchange not listed";
-    profileNote.textContent = `${p.company.tickers.join(", ") || "No ticker"} · ${ex} · CIK ${p.company.cik} · loaded ${fmtDateTime(p.fetchedAt)} from SEC EDGAR${p.quote ? " and Yahoo Finance" : ""}.`;
+    profileNote.textContent = isGlobal
+      ? `${globalName} · ${ex} · global listing${p.company.lei ? ` · LEI ${p.company.lei}` : " · no GLEIF entity match"} · loaded ${fmtDateTime(p.fetchedAt)} from Yahoo Finance${p.company.lei ? " and GLEIF" : ""}.`
+      : `${p.company.tickers.join(", ") || "No ticker"} · ${ex} · CIK ${p.company.cik} · loaded ${fmtDateTime(p.fetchedAt)} from SEC EDGAR${p.quote ? " and Yahoo Finance" : ""}.`;
     profileTag.className = "tag green";
-    profileTag.textContent = "LIVE · SEC EDGAR";
+    profileTag.textContent = isGlobal ? (p.company.lei ? "LIVE · YAHOO + GLEIF" : "LIVE · YAHOO") : "LIVE · SEC EDGAR";
 
     const block = (title: string, tag: string, tagCls: string, inner: string) =>
       `<div class="cu-block"><div class="cu-block-head"><b>${esc(title)}</b><span class="tag ${tagCls}">${esc(tag)}</span></div>${inner}</div>`;
@@ -618,20 +667,37 @@ export function mountCompanyUniverse(root: ParentNode): void {
     const site = safeUrl(o.website) || safeUrl(o.investorWebsite);
     const former = o.formerNames.length ? o.formerNames.map((n) => `${n.name} (${n.from} → ${n.to})`).join("; ") : "—";
     const fyEnd = o.fiscalYearEnd && o.fiscalYearEnd.length === 4 ? `${o.fiscalYearEnd.slice(0, 2)}-${o.fiscalYearEnd.slice(2)}` : o.fiscalYearEnd || "—";
-    const overviewItems: [string, string][] = [
-      ["Ticker & exchange", esc(`${p.company.tickers.join(", ") || "—"} · ${ex}`)],
-      ["CIK", esc(p.company.cik)],
-      ["Headquarters", esc(hq || "Not published in SEC data")],
-      ["Sector (SEC SIC)", esc(o.sicDescription ? `${o.sicDescription} (${o.sic})` : "Not published")],
-      ["Fiscal year end", esc(fyEnd)],
-      ["Incorporated in", esc(o.stateOfIncorporation || "Not published")],
-      ["Filer category", esc(o.category || o.entityType || "Not published")],
-      ["Phone", esc(o.phone || "Not published")],
-    ];
-    if (site) overviewItems.push(["Website", `<a class="cu-link" href="${esc(site)}" target="_blank" rel="noopener noreferrer">${esc(site.replace(/^https?:\/\//, "").slice(0, 34))}</a>`]);
-    if (o.formerNames.length) overviewItems.push(["Former names", esc(former)]);
+    const overviewItems: [string, string][] = isGlobal
+      ? [
+          ["Global ticker", esc(p.company.symbol || p.company.ticker || "—")],
+          ["Exchange", esc(ex)],
+          ["Legal entity (GLEIF)", esc(o.lei ? o.legalName : "No GLEIF entity match")],
+          ["LEI", esc(o.lei || "Not matched")],
+          ["Jurisdiction", esc(o.jurisdiction || "Not published")],
+          ["Legal form (ELF code)", esc(o.legalForm || "Not published")],
+          ["Entity category", esc(o.entityCategory || "Not published")],
+          ["Entity status", esc(o.entityStatus || "Not published")],
+          ["Registration status", esc(o.registrationStatus || "Not published")],
+          ["Registered as", esc(o.registeredAs || "Not published")],
+          ["Headquarters (GLEIF)", esc(hq || "Not published in GLEIF data")],
+          ["Registry last updated", esc(o.registryUpdated || "Not published")],
+        ]
+      : [
+          ["Ticker & exchange", esc(`${p.company.tickers.join(", ") || "—"} · ${ex}`)],
+          ["CIK", esc(p.company.cik)],
+          ["Headquarters", esc(hq || "Not published in SEC data")],
+          ["Sector (SEC SIC)", esc(o.sicDescription ? `${o.sicDescription} (${o.sic})` : "Not published")],
+          ["Fiscal year end", esc(fyEnd)],
+          ["Incorporated in", esc(o.stateOfIncorporation || "Not published")],
+          ["Filer category", esc(o.category || o.entityType || "Not published")],
+          ["Phone", esc(o.phone || "Not published")],
+        ];
+    if (!isGlobal) {
+      if (site) overviewItems.push(["Website", `<a class="cu-link" href="${esc(site)}" target="_blank" rel="noopener noreferrer">${esc(site.replace(/^https?:\/\//, "").slice(0, 34))}</a>`]);
+      if (o.formerNames.length) overviewItems.push(["Former names", esc(former)]);
+    }
 
-    const finTag = f.available ? "LIVE · SEC XBRL" : "NOT REPORTED";
+    const finTag = f.available ? "LIVE · SEC XBRL" : isGlobal ? "NOT IN THIS SOURCE" : "NOT REPORTED";
     let finList: string;
     if (f.available) {
       const yearOf = (v: FlowVal | null) => (v ? `FY ${v.fy ?? v.end.slice(0, 4)}` : "");
@@ -650,27 +716,36 @@ export function mountCompanyUniverse(root: ParentNode): void {
         money("Cash & equivalents", f.cash),
       ]);
     } else {
-      finList = `<div class="cu-empty cu-inline-empty"><b>FINANCIAL FACTS UNAVAILABLE</b><p>${esc(f.error || "No annual XBRL facts were returned for this registrant.")}</p></div>`;
+      finList = `<div class="cu-empty cu-inline-empty"><b>${isGlobal ? "NOT PUBLISHED IN THIS SOURCE" : "FINANCIAL FACTS UNAVAILABLE"}</b><p>${esc(f.error || "No annual XBRL facts were returned for this registrant.")}</p></div>`;
     }
 
     const marketTag = p.quote ? "LIVE · YAHOO PRICE" : "PRICE UNAVAILABLE";
-    const marketList = list([
-      ["Share price", p.quote ? esc(`${fmtMoney(p.quote.price, p.quote.currency, false)} · ${fmtDateTime(p.quote.asOf)}`) : "Unavailable"],
-      ["Market capitalisation (estimate)", d.marketCap ? esc(fmtMoney(d.marketCap.value, d.marketCap.currency || f.currency)) : "—"],
-      ["P/E ratio (annual EPS)", d.peRatio ? esc(fmtNum(d.peRatio.value, 1)) : "—"],
-      ["Dividend yield", d.dividendYield ? esc(`${fmtNum(d.dividendYield.value, 2)}%`) : "—"],
-      ["Shares outstanding", f.shares ? esc(fmtQty(f.shares.value)) : "—"],
-    ]);
+    const marketList = isGlobal
+      ? list([
+          ["Share price", p.quote ? esc(`${fmtMoney(p.quote.price, p.quote.currency, false)} · ${fmtDateTime(p.quote.asOf)}`) : "Unavailable"],
+          ["Currency", esc(p.quote?.currency || "Not published")],
+          ["Listing exchange", esc(p.quote?.exchange || ex)],
+          ["Market cap · P/E · dividend yield", "Not available from this source"],
+        ])
+      : list([
+          ["Share price", p.quote ? esc(`${fmtMoney(p.quote.price, p.quote.currency, false)} · ${fmtDateTime(p.quote.asOf)}`) : "Unavailable"],
+          ["Market capitalisation (estimate)", d.marketCap ? esc(fmtMoney(d.marketCap.value, d.marketCap.currency || f.currency)) : "—"],
+          ["P/E ratio (annual EPS)", d.peRatio ? esc(fmtNum(d.peRatio.value, 1)) : "—"],
+          ["Dividend yield", d.dividendYield ? esc(`${fmtNum(d.dividendYield.value, 2)}%`) : "—"],
+          ["Shares outstanding", f.shares ? esc(fmtQty(f.shares.value)) : "—"],
+        ]);
 
     const filingItems = p.filings.slice(0, 8);
-    const filingList = filingItems.length
-      ? `<ul>${filingItems
-          .map(
-            (fl) =>
-              `<li><span><a class="cu-link" href="${esc(safeUrl(fl.url))}" target="_blank" rel="noopener noreferrer">${esc(fl.form)} · ${esc(fl.date)}</a></span><i>↗</i></li>`,
-          )
-          .join("")}</ul>`
-      : `<div class="cu-empty cu-inline-empty"><b>NO RECENT FILINGS LISTED</b><p>SEC EDGAR returned no recent annual, quarterly or current reports for this company.</p></div>`;
+    const filingList = isGlobal
+      ? `<div class="cu-empty cu-inline-empty"><b>NO SEC FILINGS FOR NON-SEC COMPANY</b><p>This company is shown from global listing and GLEIF registry data. It is not an SEC registrant, so SEC EDGAR filings are not listed for it.</p></div>`
+      : filingItems.length
+        ? `<ul>${filingItems
+            .map(
+              (fl) =>
+                `<li><span><a class="cu-link" href="${esc(safeUrl(fl.url))}" target="_blank" rel="noopener noreferrer">${esc(fl.form)} · ${esc(fl.date)}</a></span><i>↗</i></li>`,
+            )
+            .join("")}</ul>`
+        : `<div class="cu-empty cu-inline-empty"><b>NO RECENT FILINGS LISTED</b><p>SEC EDGAR returned no recent annual, quarterly or current reports for this company.</p></div>`;
 
     const sourceItems = p.sources.map(
       (s) =>
@@ -679,10 +754,10 @@ export function mountCompanyUniverse(root: ParentNode): void {
     const noteList = `<ul>${p.notes.map((n) => `<li><span>${esc(n)}</span></li>`).join("")}${sourceItems.join("")}</ul>`;
 
     profileBody.innerHTML = [
-      block("Overview", "LIVE · SEC EDGAR", "green", list(overviewItems)),
+      block("Overview", isGlobal ? (o.lei ? "LIVE · YAHOO + GLEIF" : "LIVE · YAHOO") : "LIVE · SEC EDGAR", "green", list(overviewItems)),
       block("Financials · latest annual", finTag, f.available ? "green" : "amber", finList),
       block("Market snapshot", marketTag, p.quote ? "green" : "amber", marketList),
-      block("Recent filings", "LIVE · SEC EDGAR", "green", filingList),
+      block(isGlobal ? "SEC filings" : "Recent filings", isGlobal ? "NOT SEC REGISTRANT" : "LIVE · SEC EDGAR", isGlobal ? "amber" : "green", filingList),
       block("Sources and notes", "SOURCES", "", noteList),
     ].join("");
   };
@@ -693,16 +768,30 @@ export function mountCompanyUniverse(root: ParentNode): void {
     profileLoading = true;
     renderProfile();
     try {
-      const data = (await apiGet(`/api/company?view=profile&cik=${encodeURIComponent(selected.cik)}`)) as unknown as Profile;
+      const profileUrl = selected.kind === "global"
+        ? `/api/company?view=profile&symbol=${encodeURIComponent(selected.symbol || selected.ticker)}`
+        : `/api/company?view=profile&cik=${encodeURIComponent(selected.cik)}`;
+      const data = (await apiGet(profileUrl)) as unknown as Profile;
       if (seq !== profileSeq) return;
       if (data.status === "not-found") {
         profileData = null;
-        profileError = data.message || "No SEC registrant was found for this CIK.";
+        profileError = data.message || (selected.kind === "global" ? "No global listing data was found for this ticker." : "No SEC registrant was found for this CIK.");
       } else {
         profileData = data;
         profileError = "";
         if (selected && data.company) {
-          selected = { cik: data.company.cik || selected.cik, ticker: data.company.ticker || selected.ticker, name: data.company.name || selected.name };
+          if (selected.kind === "global") {
+            selected = {
+              ...selected,
+              name: data.company.name || selected.name,
+              ticker: data.company.ticker || selected.ticker,
+              symbol: data.company.symbol || selected.symbol || selected.ticker,
+              lei: data.company.lei || selected.lei,
+              exchange: data.company.exchanges?.[0] || selected.exchange,
+            };
+          } else {
+            selected = { ...selected, cik: data.company.cik || selected.cik, ticker: data.company.ticker || selected.ticker, name: data.company.name || selected.name };
+          }
           renderSelectedBar();
         }
       }
@@ -724,7 +813,9 @@ export function mountCompanyUniverse(root: ParentNode): void {
       return;
     }
     if (profileLoading && !profileData) {
-      filingsBody.innerHTML = `<div class="cu-empty"><b>LOADING FILINGS…</b><p>Reading the latest SEC EDGAR filings for ${esc(selected.name)}.</p></div>`;
+      filingsBody.innerHTML = selected.kind === "global"
+        ? `<div class="cu-empty"><b>LOADING PROFILE…</b><p>Reading the global listing profile for ${esc(selected.name)}.</p></div>`
+        : `<div class="cu-empty"><b>LOADING FILINGS…</b><p>Reading the latest SEC EDGAR filings for ${esc(selected.name)}.</p></div>`;
       return;
     }
     if (profileError || !profileData || profileData.status === "not-found") {
@@ -733,6 +824,11 @@ export function mountCompanyUniverse(root: ParentNode): void {
       return;
     }
     const p = profileData;
+    const isGlobal = p.kind === "global" || (!p.company.cik && Boolean(p.company.symbol || p.company.lei));
+    if (isGlobal) {
+      filingsBody.innerHTML = `<div class="cu-empty"><b>NO SEC FILINGS FOR NON-SEC COMPANY</b><p>${esc(p.company.name)} is shown from global listing data (Yahoo Finance)${p.company.lei ? " and the GLEIF registry" : ""}. It is not an SEC registrant, so SEC EDGAR filings are not listed for it.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>`;
+      return;
+    }
     if (!p.filings.length) {
       filingsBody.innerHTML = `<div class="cu-empty"><b>NO RECENT FILINGS LISTED</b><p>SEC EDGAR returned no recent annual, quarterly or current reports for ${esc(p.company.name)}.</p></div>`;
       return;
@@ -878,7 +974,10 @@ export function mountCompanyUniverse(root: ParentNode): void {
     ownershipLoading = true;
     renderOwnership();
     try {
-      const data = (await apiGet(`/api/company?view=ownership&cik=${encodeURIComponent(selected.cik)}`)) as unknown as Ownership;
+      const ownUrl = selected.kind === "global"
+        ? `/api/company?view=ownership&symbol=${encodeURIComponent(selected.symbol || selected.ticker)}`
+        : `/api/company?view=ownership&cik=${encodeURIComponent(selected.cik)}`;
+      const data = (await apiGet(ownUrl)) as unknown as Ownership;
       if (seq !== ownershipSeq) return;
       ownershipData = data;
       ownershipError = "";
@@ -958,7 +1057,7 @@ export function mountCompanyUniverse(root: ParentNode): void {
       return;
     }
     const ent = data.entity;
-    const companyName = data.company.name;
+    const companyName = cleanName(data.company.name);
     const companyLabel = cleanName(companyName);
     type GNode = { id: string; label: string; x: number; y: number; r: number; layer: "ownership" | "subsidiary" | "partner"; subject?: boolean };
     const nodes: GNode[] = [];
@@ -1075,9 +1174,23 @@ export function mountCompanyUniverse(root: ParentNode): void {
   };
   tabs.forEach((t) => t.addEventListener("click", () => activate(t.dataset.cuTab ?? "search")));
 
+  const refKey = (r: CompanyRef): string => (r.kind === "global" ? `sym:${r.symbol || r.ticker}` : `cik:${r.cik}`);
+  const toRef = (it: SearchItem): CompanyRef =>
+    it.kind === "global"
+      ? {
+          kind: "global",
+          cik: "",
+          lei: it.lei || "",
+          symbol: it.symbol || it.ticker,
+          ticker: it.ticker,
+          name: it.name,
+          exchange: it.exchange || "",
+        }
+      : { kind: "sec", cik: it.cik, lei: it.lei || "", symbol: "", ticker: it.ticker, name: it.name, exchange: it.exchange || "" };
+
   const openCompany = (ref: CompanyRef, tab: string) => {
-    const changed = !selected || selected.cik !== ref.cik;
-    if (changed || !ref.cik) {
+    const changed = !selected || refKey(selected) !== refKey(ref);
+    if (changed || (!ref.cik && !ref.symbol)) {
       selected = { ...ref };
       profileData = null;
       ownershipData = null;
@@ -1103,45 +1216,60 @@ export function mountCompanyUniverse(root: ParentNode): void {
     const items = (Array.isArray(data.items) ? data.items : []) as SearchItem[];
     if (!items.length) return null;
     const Q = q.toUpperCase();
-    const hit = items.find((it) => it.ticker === Q) || items.find((it) => it.name.toUpperCase().includes(Q)) || items[0];
-    return { cik: hit.cik, ticker: hit.ticker, name: hit.name };
+    const hit =
+      items.find((it) => it.ticker === Q) ||
+      items.find((it) => it.name.toUpperCase() === Q) ||
+      items.find((it) => it.kind !== "global" && it.name.toUpperCase().includes(Q)) ||
+      items.find((it) => it.name.toUpperCase().includes(Q)) ||
+      items[0];
+    return toRef(hit);
   };
 
   /* ---------------- search ---------------- */
-  const renderSearchResults = (q: string, data: { total: number; items: SearchItem[]; exchange: string; source: string; fetchedAt: string; exchangeOptions: string[] }) => {
-    searchItems = new Map(data.items.map((it) => [it.cik, it]));
+  const itemKey = (it: SearchItem): string => (it.kind === "global" ? `sym:${it.symbol || it.ticker}` : it.cik);
+  const renderSearchResults = (q: string, data: { total: number; items: SearchItem[]; exchange: string; source: string; note?: string; fetchedAt: string; exchangeOptions: string[] }) => {
+    searchItems = new Map(data.items.map((it) => [itemKey(it), it]));
     const head = `<div class="cu-result-head"><b>${data.total} COMPAN${data.total === 1 ? "Y" : "IES"} FOUND</b><span>Query “${esc(q)}” · ${esc(data.exchange)} · showing ${data.items.length} · ${esc(data.source)}</span></div>`;
     if (!data.items.length) {
-      searchResult.innerHTML = `${head}<div class="cu-empty"><b>NO MATCHING SEC REGISTRANT</b><p>No US-listed SEC registrant matched “${esc(q)}”${data.exchange && data.exchange !== "All exchanges" ? ` on ${esc(data.exchange)}` : ""}. Check the spelling, try a ticker such as AAPL or MSFT, or set Exchange to All exchanges.</p></div>`;
+      searchResult.innerHTML = `${head}<div class="cu-empty"><b>NO MATCHING COMPANY</b><p>No SEC registrant or global listing matched “${esc(q)}”${data.exchange && data.exchange !== "All exchanges" ? ` on ${esc(data.exchange)}` : ""}. Check the spelling, try a ticker such as AAPL, 7203.T or NESN.SW, or set Exchange to All exchanges to include global listings.</p></div>`;
       return;
     }
     const list = data.items
-      .map(
-        (it) => `
-        <div class="cu-result-card" data-cu-result="${esc(it.cik)}">
+      .map((it) => {
+        const global = it.kind === "global";
+        const key = itemKey(it);
+        const sub = global
+          ? `${it.ticker} · ${it.exchange || "Exchange not listed"} · GLOBAL LISTING · Yahoo Finance`
+          : `${it.ticker} · ${it.exchange || "Exchange not listed"} · SEC registrant · CIK ${it.cik}`;
+        return `
+        <div class="cu-result-card" data-cu-result="${esc(key)}">
           <div class="cu-result-main">
             <b>${esc(it.name)}</b>
-            <span>${esc(it.ticker)} · ${esc(it.exchange || "Exchange not listed")} · CIK ${esc(it.cik)}</span>
+            <span>${esc(sub)}</span>
           </div>
           <div class="cu-actions">
-            <button class="btn small primary" type="button" data-cu-use="profile" data-cu-cik="${esc(it.cik)}">OPEN PROFILE</button>
-            <button class="btn small" type="button" data-cu-use="compare" data-cu-cik="${esc(it.cik)}">ADD TO COMPARE</button>
-            <button class="btn small" type="button" data-cu-use="watchlist" data-cu-cik="${esc(it.cik)}">ADD TO WATCHLIST</button>
+            <button class="btn small primary" type="button" data-cu-use="profile" data-cu-key="${esc(key)}">OPEN PROFILE</button>
+            ${global ? "" : `<button class="btn small" type="button" data-cu-use="compare" data-cu-key="${esc(key)}">ADD TO COMPARE</button>`}
+            <button class="btn small" type="button" data-cu-use="watchlist" data-cu-key="${esc(key)}">ADD TO WATCHLIST</button>
           </div>
-        </div>`,
-      )
+        </div>`;
+      })
       .join("");
-    searchResult.innerHTML = `${head}<div class="cu-result-list">${list}</div><p class="cu-msg" data-cu-use-msg aria-live="polite"></p>`;
+    searchResult.innerHTML = `${head}<div class="cu-result-list">${list}</div>${data.note ? `<p class="cu-hint">${esc(data.note)}</p>` : ""}<p class="cu-msg" data-cu-use-msg aria-live="polite"></p>`;
     const useMsg = searchResult.querySelector<HTMLElement>("[data-cu-use-msg]");
     searchResult.querySelectorAll<HTMLButtonElement>("[data-cu-use]").forEach((b) =>
       b.addEventListener("click", () => {
-        const item = searchItems.get(b.dataset.cuCik ?? "");
+        const item = searchItems.get(b.dataset.cuKey ?? "");
         if (!item) return;
-        const ref: CompanyRef = { cik: item.cik, ticker: item.ticker, name: item.name };
+        const ref = toRef(item);
         const action = b.dataset.cuUse;
         if (action === "profile") {
           openCompany(ref, "profile");
         } else if (action === "compare") {
+          if (ref.kind !== "sec") {
+            if (useMsg) useMsg.textContent = "This is a global listing, not an SEC registrant. The comparison table uses SEC XBRL financials only.";
+            return;
+          }
           addCompareItem(ref);
           activate("compare");
         } else if (action === "watchlist") {
@@ -1159,19 +1287,20 @@ export function mountCompanyUniverse(root: ParentNode): void {
       return;
     }
     const exchange = exchangeSelect.value;
-    searchResult.innerHTML = `<div class="cu-empty"><b>SEARCHING SEC EDGAR…</b><p>Looking up “${esc(q)}”${exchange !== "All exchanges" ? ` on ${esc(exchange)}` : ""}.</p></div>`;
+    searchResult.innerHTML = `<div class="cu-empty"><b>SEARCHING SEC EDGAR AND GLOBAL LISTINGS…</b><p>Looking up “${esc(q)}”${exchange !== "All exchanges" ? ` on ${esc(exchange)}` : ""}.</p></div>`;
     try {
       const data = (await apiGet(`/api/company?view=search&q=${encodeURIComponent(q)}&exchange=${encodeURIComponent(exchange)}`)) as unknown as {
         total: number;
         items: SearchItem[];
         exchange: string;
         source: string;
+        note?: string;
         fetchedAt: string;
         exchangeOptions: string[];
       };
       renderSearchResults(q, data);
     } catch (err) {
-      searchResult.innerHTML = `<div class="cu-empty"><b>SEARCH UNAVAILABLE</b><p>${esc(err instanceof Error ? err.message : String(err))}</p><p>The SEC EDGAR search service did not respond. Try again shortly.</p></div>`;
+      searchResult.innerHTML = `<div class="cu-empty"><b>SEARCH UNAVAILABLE</b><p>${esc(err instanceof Error ? err.message : String(err))}</p><p>The company search service did not respond. Try again shortly.</p></div>`;
     }
   };
   searchForm.addEventListener("submit", (ev) => {
@@ -1212,8 +1341,8 @@ export function mountCompanyUniverse(root: ParentNode): void {
 
   const renderCompare = () => {
     if (!compare.length) {
-      compareHost.innerHTML = `<div class="cu-empty"><b>NO COMPANIES IN THE COMPARISON</b><p>Add up to three company names or tickers above, for example Apple, MSFT or NVDA. Each company loads live financial data from SEC EDGAR and a latest price from Yahoo Finance.</p></div>`;
-      compareFoot.textContent = "Comparison slots are stored on this device as tickers only. Financial data is fetched live from the read-only company API.";
+      compareHost.innerHTML = `<div class="cu-empty"><b>NO COMPANIES IN THE COMPARISON</b><p>Add up to three SEC-registered companies by name or ticker above, for example Apple, MSFT or NVDA. Each column loads live financial data from SEC EDGAR and a latest price from Yahoo Finance. Global listings outside the SEC do not have XBRL financials here, so they are not added to this table.</p></div>`;
+      compareFoot.textContent = "Comparison slots are stored on this device as SEC tickers only. Financial data is fetched live from the read-only company API.";
       return;
     }
     compareHost.innerHTML = `
@@ -1251,7 +1380,7 @@ export function mountCompanyUniverse(root: ParentNode): void {
       const ok = compare.filter((c) => compareColumns.has(c.cik)).length;
       compareFoot.textContent = ok === compare.length
         ? "Latest annual SEC XBRL figures and latest Yahoo Finance price. Market capitalisation = price × latest reported shares (estimate). Not investment advice."
-        : "Columns marked “Unavailable” could not be loaded from SEC EDGAR. Remove the company and add it again to retry.";
+        : "Columns marked “Unavailable” could not be loaded from SEC EDGAR. This table compares SEC-registered companies only. Remove the company and add it again to retry.";
     }
   };
 
@@ -1304,7 +1433,7 @@ export function mountCompanyUniverse(root: ParentNode): void {
       compareMsg.textContent = "The comparison holds three companies. Remove one before adding another.";
       return true;
     }
-    compare = [...compare, { cik: ref.cik, ticker: ref.ticker, name: ref.name }];
+    compare = [...compare, { kind: "sec" as const, cik: ref.cik, lei: "", symbol: "", ticker: ref.ticker, name: ref.name, exchange: ref.exchange || "" }];
     saveStore(STORE_COMPARE, compare);
     compareMsg.textContent = `Added “${label}”. Loading its SEC financials…`;
     void loadCompare();
@@ -1318,11 +1447,15 @@ export function mountCompanyUniverse(root: ParentNode): void {
       compareMsg.textContent = "Type a company name or ticker first, for example MSFT.";
       return;
     }
-    compareMsg.textContent = `Looking up “${raw}” in SEC EDGAR…`;
+    compareMsg.textContent = `Looking up “${raw}”…`;
     try {
       const ref = await resolveCompany(raw);
       if (!ref) {
-        compareMsg.textContent = `No US-listed SEC registrant matched “${raw}”. Try a ticker such as AAPL or a full company name.`;
+        compareMsg.textContent = `No company matched “${raw}”. Try a ticker such as AAPL or a full company name.`;
+        return;
+      }
+      if (ref.kind !== "sec") {
+        compareMsg.textContent = `“${ref.name}” is a global listing, not an SEC registrant. This comparison table uses SEC XBRL financials only.`;
         return;
       }
       if (addCompareItem(ref)) compareInput.value = "";
@@ -1470,18 +1603,18 @@ export function mountCompanyUniverse(root: ParentNode): void {
     }
     const prof = target.closest<HTMLButtonElement>("[data-cu-open-profile]");
     if (prof) {
-      openCompany({ cik: prof.dataset.cuCik ?? "", ticker: prof.dataset.cuTicker ?? "", name: prof.dataset.cuName ?? "" }, "profile");
+      openCompany({ kind: "sec", cik: prof.dataset.cuCik ?? "", lei: "", symbol: "", ticker: prof.dataset.cuTicker ?? "", name: prof.dataset.cuName ?? "", exchange: "" }, "profile");
       return;
     }
     const wl = target.closest<HTMLButtonElement>("[data-cu-open-watch]");
     if (wl) {
       const label = wl.dataset.cuOpenWatch ?? "";
-      watchMsg.textContent = `Looking up “${label}” in SEC EDGAR…`;
+      watchMsg.textContent = `Looking up “${label}” in SEC EDGAR and global listings…`;
       void (async () => {
         try {
           const ref = await resolveCompany(labelQuery(label));
           if (!ref) {
-            watchMsg.textContent = `No US-listed SEC registrant matched “${label}”. Open the company in search and add it with its ticker.`;
+            watchMsg.textContent = `No SEC registrant or global listing matched “${label}”. Open the company in search and add it with its ticker.`;
             return;
           }
           watchMsg.textContent = "";

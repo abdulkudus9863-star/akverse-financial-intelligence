@@ -30,9 +30,13 @@ never invented values. Rate limit: 240 requests/minute per IP on read routes,
 | `GET /api/tariff?view=product&importer=ISO3&origin=ISO3&hs=NNNNNN&year=YYYY` | Tariff Intelligence | Product import flow + importer country-level MFN average; product-specific/preferential rates unavailable; `writes: 0` |
 | `GET /api/tariff?view=policy` | Tariff Intelligence | Up to 20 published US Federal Register notices matching `tariff`; not proof a measure is in force; `writes: 0` |
 | `GET /api/tariff?view=agreements` | Tariff Intelligence | Reference list of 9 trade agreements with official source links; `writes: 0` |
-| `GET /api/company?view=search&q=&exchange=` | Company Universe | SEC EDGAR US-listed registrant search (up to 20 rows); exchange filter optional; cache 24 h; `writes: 0` |
+| `GET /api/company?view=search&q=&exchange=` | Company Universe | SEC EDGAR US-listed registrant search plus Yahoo Finance global equity listings (up to 20 rows); exchange filter applies to SEC rows only; SEC list cached 24 h, global search 6 h; `writes: 0` |
 | `GET /api/company?view=profile&cik=` | Company Universe | SEC submissions + latest annual XBRL financials + latest Yahoo price + recent filings; cache 6 h for profile, 12 h for facts; `writes: 0` |
+| `GET /api/company?view=profile&symbol=` | Company Universe | Global listing (Yahoo Finance price and listing data) + GLEIF legal entity profile when the legal name matches; no financials or filings for non-SEC companies; `writes: 0` |
+| `GET /api/company?view=profile&lei=` | Company Universe | GLEIF legal entity registry profile only (no price, financials or filings); `writes: 0` |
 | `GET /api/company?view=ownership&cik=` | Company Universe | GLEIF entity match, parent links and direct subsidiaries (no ownership percentages); cache 12 h; `writes: 0` |
+| `GET /api/company?view=ownership&symbol=` | Company Universe | GLEIF match by the global listing's legal name, then parent links and direct subsidiaries; `writes: 0` |
+| `GET /api/company?view=ownership&lei=` | Company Universe | GLEIF parent links and direct subsidiaries for a known LEI; `writes: 0` |
 | `GET /api/company?view=compare&ciks=A,B,C` | Company Universe | 1–3 unique CIKs; profile columns with latest annual financials and derived market values; `writes: 0` |
 
 Input validation: month must be `YYYY-MM` in 1980–2035; symbols and tickers are

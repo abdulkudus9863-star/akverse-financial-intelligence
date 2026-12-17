@@ -149,11 +149,14 @@ const MSFT_FACTS = {
   },
 };
 
-const yahoo = (price) => ({ chart: { result: [{ meta: { regularMarketPrice: price, currency: "USD", fullExchangeName: "NasdaqGS", regularMarketTime: 1797000000 } }], error: null } });
+const yahoo = (price, extra = {}) => ({ chart: { result: [{ meta: { regularMarketPrice: price, currency: "USD", fullExchangeName: "NasdaqGS", regularMarketTime: 1797000000, ...extra } }], error: null } });
+const yahooSearch = (quotes) => ({ quotes });
 
 const APPLE_LEI = "APPLELEI00000000001";
 const MSFT_LEI = "MSFTLEI000000000001";
 const HOLDCO_LEI = "HOLDCOLEI0000000001";
+const NESTLE_LEI = "NESTLELEI0000000001";
+const NESTLE_CHILD_LEI = "NESTLECHILD000000001";
 
 const leiRecord = (id, name, jurisdiction, extra = {}) => ({
   data: {
@@ -179,6 +182,28 @@ globalThis.fetch = async (rawUrl) => {
   if (u.includes("data.sec.gov/submissions/") || u.includes("data.sec.gov/api/xbrl/companyfacts/")) return notFound();
   if (u.includes("finance.yahoo.com/v8/finance/chart/AAPL")) return jsonRes(yahoo(40));
   if (u.includes("finance.yahoo.com/v8/finance/chart/MSFT")) return jsonRes(yahoo(50));
+  if (u.includes("finance.yahoo.com/v8/finance/chart/NESN.SW")) {
+    return jsonRes(yahoo(84.67, { currency: "CHF", fullExchangeName: "Swiss", exchangeName: "EBS", shortName: "NESTLE N", longName: "Nestlé S.A." }));
+  }
+  if (u.includes("finance.yahoo.com/v8/finance/chart/7203.T")) {
+    return jsonRes(yahoo(3273, { currency: "JPY", fullExchangeName: "Tokyo", exchangeName: "JPX", shortName: "TOYOTA MOTOR CORP", longName: "Toyota Motor Corporation" }));
+  }
+  if (u.includes("finance.yahoo.com/v8/finance/chart/BAD")) return notFound();
+  if (u.includes("finance.yahoo.com/v1/finance/search")) {
+    if (d.includes("q=Toyota")) {
+      return jsonRes(yahooSearch([
+        { symbol: "7203.T", shortname: "TOYOTA MOTOR CORP", longname: "Toyota Motor Corporation", exchange: "JPX", exchDisp: "Tokyo Stock Exchange", quoteType: "EQUITY", region: "JP" },
+        { symbol: "TMH", shortname: "Toyota ETF", exchange: "PCX", exchDisp: "NYSEArca", quoteType: "ETF" },
+      ]));
+    }
+    if (d.includes("q=Nestle")) {
+      return jsonRes(yahooSearch([{ symbol: "NESN.SW", shortname: "NESTLE N", longname: "Nestlé S.A.", exchange: "EBS", exchDisp: "Swiss", quoteType: "EQUITY", region: "CH" }]));
+    }
+    if (d.includes("q=Samsung")) {
+      return jsonRes(yahooSearch([{ symbol: "005930.KS", shortname: "SamsungElec", longname: "Samsung Electronics Co., Ltd.", exchange: "KSC", exchDisp: "Korea", quoteType: "EQUITY", region: "KR" }]));
+    }
+    return jsonRes(yahooSearch([]));
+  }
 
   if (u.includes("api.gleif.org")) {
     if (u.includes("fuzzycompletions") && d.includes("q=Apple Inc.")) {
@@ -187,7 +212,41 @@ globalThis.fetch = async (rawUrl) => {
     if (u.includes("fuzzycompletions") && d.includes("q=MICROSOFT CORP")) {
       return jsonRes({ data: [{ attributes: { value: "MICROSOFT CORPORATION" }, relationships: { "lei-records": { data: { id: MSFT_LEI } } } }] });
     }
+    if (d.includes("filter[entity.legalName]=Nestlé S.A.") || (u.includes("fuzzycompletions") && d.includes("Nestlé S.A."))) {
+      const ent = leiRecord(NESTLE_LEI, "NESTLÉ S.A.", "CH", { legalForm: { id: "MVII" }, category: "GENERAL", registeredAs: "CHE-105.909.036", headquartersAddress: { addressLines: ["AVENUE NESTLE 55"], city: "VEVEY", region: "CH-VD", country: "CH", postalCode: "1800" } });
+      if (u.includes("filter[entity.legalName]")) return jsonRes({ data: [ent.data] });
+      return jsonRes({ data: [{ attributes: { value: "NESTLÉ S.A." }, relationships: { "lei-records": { data: { id: NESTLE_LEI } } } }] });
+    }
     if (u.includes("fuzzycompletions") || d.includes("filter[entity.legalName]") || d.includes("filter[fulltext]")) return jsonRes({ data: [] });
+    if (u.includes(`/lei-records/${NESTLE_LEI}/direct-parent-relationship`)) return notFound();
+    if (u.includes(`/lei-records/${NESTLE_LEI}/ultimate-parent-relationship`)) return notFound();
+    if (u.includes(`/lei-records/${NESTLE_LEI}/direct-children`)) {
+      return jsonRes({ meta: { pagination: { total: 1 } }, data: [leiRecord(NESTLE_CHILD_LEI, "Nestle Canada Inc.", "CA-ON").data] });
+    }
+    if (u.includes(`/lei-records/${NESTLE_LEI}`)) {
+      return jsonRes({
+        data: {
+          id: NESTLE_LEI,
+          type: "lei-records",
+          attributes: {
+            lei: NESTLE_LEI,
+            entity: {
+              legalName: { name: "NESTLÉ S.A." },
+              transliteratedOtherNames: [{ name: "NESTLE S.A." }],
+              jurisdiction: "CH",
+              status: "ACTIVE",
+              legalForm: { id: "MVII" },
+              category: "GENERAL",
+              registeredAs: "CHE-105.909.036",
+              registeredAt: { id: "RA000550" },
+              legalAddress: { addressLines: ["AVENUE NESTLE 55"], city: "VEVEY", region: "CH-VD", country: "CH", postalCode: "1800" },
+              headquartersAddress: { addressLines: ["AVENUE NESTLE 55"], city: "VEVEY", region: "CH-VD", country: "CH", postalCode: "1800" },
+            },
+            registration: { status: "ISSUED", initialRegistrationDate: "2012-06-22T00:00:00Z", lastUpdateDate: "2026-11-01T00:00:00Z", nextRenewalDate: "2027-11-01T00:00:00Z", managingLou: "5493001KJTIIGC8Y1R12" },
+          },
+        },
+      });
+    }
     if (u.includes(`/lei-records/${APPLE_LEI}/direct-parent-relationship`)) return notFound();
     if (u.includes(`/lei-records/${APPLE_LEI}/ultimate-parent-relationship`)) return notFound();
     if (u.includes(`/lei-records/${APPLE_LEI}/direct-children`)) {
@@ -230,6 +289,10 @@ test("Company Universe workspace is wired to the live company API with honest st
   }
   assert.match(src, /LIVE DATA/);
   assert.match(src, /SEC EDGAR · GLEIF · YAHOO/);
+  assert.match(src, /\/api\/company\?view=profile&symbol=/);
+  assert.match(src, /GLOBAL LISTING/);
+  assert.match(src, /SEC EDGAR \+ GLOBAL/);
+  assert.match(src, /NO SEC FILINGS FOR NON-SEC COMPANY/);
   assert.match(src, /REAL COMPANY RECORDS FROM PUBLIC SOURCES/);
   assert.match(src, /not published by GLEIF/);
   assert.doesNotMatch(content, /workspace is not live yet/);
@@ -263,7 +326,69 @@ test("company search returns SEC registrants by name or ticker and filters by ex
   assert.equal(missing.res.status, 400);
 });
 
+test("global search returns non-US listings from Yahoo Finance alongside SEC registrants", async () => {
+  const { res, body } = await call("/api/company?view=search&q=Toyota");
+  assert.equal(res.status, 200);
+  assert.equal(body.status, "connected");
+  const listing = body.items.find((i) => i.kind === "global" && i.ticker === "7203.T");
+  assert.ok(listing, "Toyota's Tokyo listing is returned");
+  assert.equal(listing.symbol, "7203.T");
+  assert.match(listing.exchange, /Tokyo/);
+  assert.equal(listing.cik, "");
+  assert.ok(!body.items.some((i) => i.ticker === "TMH"), "ETFs are not included");
+  assert.match(body.note, /Global rows open a profile/);
+
+  const filtered = await call("/api/company?view=search&q=Toyota&exchange=NYSE");
+  assert.equal(filtered.body.total, 0, "the exchange filter applies to SEC listings only");
+  assert.match(filtered.body.note, /All exchanges/);
+
+  const nestle = await call("/api/company?view=search&q=Nestle");
+  assert.equal(nestle.body.items[0].ticker, "NESN.SW");
+  assert.equal(nestle.body.items[0].kind, "global");
+});
+
 /* ---------- profile ---------- */
+
+test("global profile uses Yahoo listing data and GLEIF registry data without inventing financials", async () => {
+  const { res, body } = await call("/api/company?view=profile&symbol=NESN.SW");
+  assert.equal(res.status, 200);
+  assert.equal(body.status, "connected");
+  assert.equal(body.kind, "global");
+  assert.equal(body.company.name, "Nestlé S.A.");
+  assert.equal(body.company.ticker, "NESN.SW");
+  assert.equal(body.company.lei, NESTLE_LEI);
+  assert.equal(body.overview.legalName, "NESTLÉ S.A.");
+  assert.equal(body.overview.jurisdiction, "CH");
+  assert.equal(body.overview.legalForm, "MVII");
+  assert.equal(body.overview.entityCategory, "GENERAL");
+  assert.equal(body.overview.registrationStatus, "ISSUED");
+  assert.equal(body.overview.registeredAs, "CHE-105.909.036");
+  assert.equal(body.overview.headquarters.city, "VEVEY");
+  assert.equal(body.quote.price, 84.67);
+  assert.equal(body.quote.currency, "CHF");
+  assert.equal(body.financials.available, false);
+  assert.equal(body.financials.revenue, null);
+  assert.equal(body.filings.length, 0);
+  assert.equal(body.derived.marketCap, null);
+  assert.equal(body.derived.peRatio, null);
+  assert.ok(body.notes.some((n) => /not available from these sources/.test(n)));
+  assert.ok(body.notes.some((n) => /not an SEC EDGAR company record/.test(n)));
+  assert.ok(body.sources.some((s) => /GLEIF legal entity record/.test(s.name)));
+  assert.equal(body.writes, 0);
+
+  const toyota = await call("/api/company?view=profile&symbol=7203.T");
+  assert.equal(toyota.body.status, "connected");
+  assert.equal(toyota.body.company.ticker, "7203.T");
+  assert.equal(toyota.body.quote.price, 3273);
+  assert.equal(toyota.body.quote.currency, "JPY");
+  assert.equal(toyota.body.overview.legalName, "Toyota Motor Corporation");
+  assert.equal(toyota.body.company.lei, "", "no LEI is shown when GLEIF has no name match");
+  assert.equal(toyota.body.financials.available, false);
+
+  const bad = await call("/api/company?view=profile&symbol=BAD");
+  assert.equal(bad.res.status, 200);
+  assert.equal(bad.body.status, "not-found");
+});
 
 test("company profile returns real SEC filing data, financials and derived market values", async () => {
   const { res, body } = await call("/api/company?view=profile&cik=320193");
@@ -336,6 +461,31 @@ test("ownership uses GLEIF control relationships and never estimates percentages
   assert.equal(none.body.entity, null);
   assert.deepEqual(none.body.children, []);
   assert.match(none.body.message, /No GLEIF entity/);
+});
+
+test("global ownership matches GLEIF by listing name and reports not-found when unmatched", async () => {
+  const nestle = await call("/api/company?view=ownership&symbol=NESN.SW");
+  assert.equal(nestle.res.status, 200);
+  assert.equal(nestle.body.status, "connected");
+  assert.equal(nestle.body.kind, "global");
+  assert.equal(nestle.body.entity.lei, NESTLE_LEI);
+  assert.equal(nestle.body.company.name, "NESTLÉ S.A.");
+  assert.match(nestle.body.matchedBy, /GLEIF name match/);
+  assert.equal(nestle.body.parents.length, 0);
+  assert.equal(nestle.body.childrenTotal, 1);
+  assert.equal(nestle.body.children[0].name, "Nestle Canada Inc.");
+  assert.equal(nestle.body.percentagesPublished, false);
+  assert.equal(nestle.body.writes, 0);
+
+  const toyota = await call("/api/company?view=ownership&symbol=7203.T");
+  assert.equal(toyota.body.status, "not-found");
+  assert.equal(toyota.body.entity, null);
+  assert.match(toyota.body.message, /No GLEIF entity/);
+
+  const badSymbol = await call("/api/company?view=profile&symbol=bad%20symbol");
+  assert.equal(badSymbol.res.status, 400);
+  const badLei = await call("/api/company?view=profile&lei=abc");
+  assert.equal(badLei.res.status, 400);
 });
 
 /* ---------- compare ---------- */

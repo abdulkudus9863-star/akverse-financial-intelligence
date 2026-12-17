@@ -47,7 +47,7 @@ GitHub Actions (cron every 10 min)  ──  one job per module, own concurrency 
 | `src/ipo.ts`, `src/ipo.css` | Global IPO Intelligence |
 | `src/ecoIntel.ts`, `src/eco.css` | Global Economic Intelligence panel: TradingView calendar, actuals, countdowns, 11 zones, 60-second refresh (shared by live and historical modes). See `docs/ECONOMIC_INTELLIGENCE.md` for known limits |
 | `src/tariff.ts`, `src/tariff.css`, `src/tariffData.ts` | Tariff Intelligence (Section 7, route `/tariff-intelligence`): custom SVG 2D world map, trade routes, country/bilateral panels, product/HS explorer, policy monitor, agreements, impact lab. Read-only APIs only. See `docs/TARIFF_INTELLIGENCE.md` |
-| `src/companyUniverse.ts`, `src/companyUniverse.css` | Company Universe (Section 8, before About): live company search, SEC EDGAR profiles, XBRL financials, recent filings, GLEIF ownership and subsidiary graph/explorer, comparison of up to three companies and local watchlists. Events and AI research are still labelled coming soon. See `docs/COMPANY_UNIVERSE.md` |
+| `src/companyUniverse.ts`, `src/companyUniverse.css` | Company Universe (Section 8, before About): live company search across SEC EDGAR and global Yahoo Finance listings, SEC profiles and XBRL financials, global price and GLEIF registry profiles, recent SEC filings, GLEIF ownership and subsidiary graph/explorer, SEC comparison of up to three companies and local watchlists. Events and AI research are still labelled coming soon. See `docs/COMPANY_UNIVERSE.md` |
 | `public/geo/countries-50m.geojson`, `public/geo/tariff-countries.json`, `public/data/tariff-reference.json` | Natural Earth boundaries, country metadata, and last-known tariff snapshot fallback for Tariff Intelligence |
 | `src/providers.ts` | Typed HTTP client for the read APIs |
 | `src/ui.ts`, `src/market.ts`, `src/chart.ts`, `src/content.ts`, `src/sniperSource.ts`, `src/indicators.ts`, `src/styles.css` | Studio UI, charts, research content |
@@ -85,10 +85,10 @@ specifically to protect the daily write budget.
 
 ```
 Company Universe (Section 8)
-   ├── GET /api/company?view=search      SEC EDGAR company_tickers_exchange.json (24 h cache)
-   ├── GET /api/company?view=profile     SEC submissions + XBRL companyfacts + Yahoo Finance price (latest price only)
-   ├── GET /api/company?view=ownership   GLEIF LEI match, direct/ultimate parent, direct children (no percentages)
-   └── GET /api/company?view=compare     profile columns for 1–3 CIKs
+   ├── GET /api/company?view=search      SEC EDGAR company_tickers_exchange.json (24 h cache) + Yahoo Finance global equity symbol search (6 h cache)
+   ├── GET /api/company?view=profile     SEC: submissions + XBRL companyfacts + Yahoo price. Global: Yahoo listing/price + GLEIF legal entity record when the name matches
+   ├── GET /api/company?view=ownership   GLEIF LEI match, direct/ultimate parent, direct children (no percentages); accepts cik, symbol or lei
+   └── GET /api/company?view=compare     profile columns for 1–3 SEC CIKs
 ```
 
 Every company API response is read-only (`writes: 0`). No D1 table is created

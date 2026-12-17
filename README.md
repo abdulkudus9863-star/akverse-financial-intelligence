@@ -14,7 +14,7 @@ Freebuff Sites (current live host) and can run on your own Cloudflare account.
 | Frontend application (3D Earth, markets, economic intelligence, historical economy, IPO intelligence, news, research) | `src/`, `index.html`, `public/` | Working source |
 | AKVERSE TRADING hero redesign — header and navigation, headline, tagline, shortcut links, calls to action, three-monitor headquarters scene (chart, world map, market watchlist, news and calendar), bottom market ticker, and a no-WebGL fallback | `src/hero.ts`, `src/hero.css`, `src/heroMap.ts`, `public/hero/`, `index.html` | Working source, verified on the live site |
 | Tariff Intelligence — Section 7: interactive 2D trade map, bilateral flows, product/HS search, policy monitor, trade agreements, tariff impact lab | `src/tariff.ts`, `src/tariff.css`, `src/tariffData.ts`, `/api/tariff` in `worker.js` | Working source, read-only APIs |
-| Company Universe — Section 8: company search, SEC EDGAR profiles, XBRL financials, GLEIF ownership and subsidiary links, comparison, recent filings and local watchlists | `src/companyUniverse.ts`, `src/companyUniverse.css`, `/api/company` in `worker.js` | Working source, read-only live APIs |
+| Company Universe — Section 8: company search across SEC EDGAR and global Yahoo Finance listings, SEC profiles and XBRL financials, global price and GLEIF registry profiles, GLEIF ownership and subsidiary links, SEC comparison, recent SEC filings and local watchlists | `src/companyUniverse.ts`, `src/companyUniverse.css`, `/api/company` in `worker.js` | Working source, read-only live APIs |
 | Site Worker and public read APIs (`/api/*`) | `worker.js` | Working source, hardened |
 | IPO database layer and sync (D1) | `worker.js` (`IPO_*`, `sync*`) | Working source, low-write |
 | Background sync runner (independent jobs) | `sync/` | New, tested |
@@ -46,7 +46,7 @@ Node 20 or newer is required. `npm test` uses Node's built-in `node:sqlite`.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — modules, directories and data flow
 - [docs/ECONOMIC_INTELLIGENCE.md](docs/ECONOMIC_INTELLIGENCE.md) — verified live panel behaviour and known limits
 - [docs/TARIFF_INTELLIGENCE.md](docs/TARIFF_INTELLIGENCE.md) — Section 7 route, map, sources, API, limits and zero-write design
-- [docs/COMPANY_UNIVERSE.md](docs/COMPANY_UNIVERSE.md) — Section 8 workspace, SEC EDGAR / GLEIF / Yahoo sources, `/api/company` views, limits and tests
+- [docs/COMPANY_UNIVERSE.md](docs/COMPANY_UNIVERSE.md) — Section 8 workspace, SEC EDGAR / Yahoo global listings / GLEIF sources, `/api/company` views, limits and tests
 - [docs/SYNC.md](docs/SYNC.md) — independent sync jobs, write budget, dry-run, locks, health
 - [docs/API.md](docs/API.md) — public and private endpoints
 - [docs/SECURITY.md](docs/SECURITY.md) — credentials, signing, rate limits
@@ -56,9 +56,10 @@ Node 20 or newer is required. `npm test` uses Node's built-in `node:sqlite`.
 
 The Freebuff-hosted live site (`https://akverse.freebuff.site`) is active.
 Company Universe (Section 8) loads live records from SEC EDGAR (search,
-profiles, XBRL financials, recent filings, comparison) and GLEIF (ownership and
-subsidiary links), with Yahoo Finance prices. It was deployed to preview and
-production on 2026-12-17; all `/api/company` views are read-only (`writes: 0`).
+profiles, XBRL financials, recent filings, comparison), Yahoo Finance (global
+equity listings and prices) and GLEIF (global legal entity records, ownership
+and subsidiary links). It was deployed to preview and production on
+2026-12-17; all `/api/company` views are read-only (`writes: 0`).
 Tariff Intelligence (Section 7, `/tariff-intelligence`) and the `/api/tariff`
 read-only APIs were deployed on 2026-12-16. `/api/health` reports
 `lowWrite: true`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for deploy and

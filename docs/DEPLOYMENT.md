@@ -95,6 +95,34 @@ to preview and production on 2026-12-17.
   registrants only, GLEIF control links without ownership percentages, and
   estimated market capitalisation, P/E and dividend yield.
 
+### Global company source added (2026-12-17, later)
+
+Company Universe now also searches global equity listings from Yahoo Finance
+symbol search and profiles them with Yahoo Finance price data plus a GLEIF
+legal entity record when the legal name matches.
+
+- `/api/company?view=search` merges SEC EDGAR rows and non-SEC global listings
+  (ETFs, funds and crypto excluded). Search items have `kind: "sec"` or
+  `"global"`. The exchange filter applies to SEC rows only.
+- `/api/company?view=profile&symbol=...` returns the global listing and price,
+  plus GLEIF legal name, LEI, jurisdiction, legal form code, category, status,
+  registration number and addresses when matched. Financials, market cap,
+  P/E, dividend yield and SEC filings are reported as not available for
+  non-SEC companies, not estimated or filled.
+- `/api/company?view=ownership&symbol=...` matches GLEIF by the listing legal
+  name and returns the same parent/child control links. `lei=` is also
+  accepted for direct GLEIF profile and ownership lookups.
+- Comparison remains SEC-only because it uses SEC XBRL financials. Global
+  search results do not offer ADD TO COMPARE.
+- Verification: 57 tests pass; build passes. Live preview checks covered search
+  for Toyota (7203.T global row), Nestlé (NESN.SW), Samsung Electronics, plus
+  Nestlé profile (LEI `KY37LUS27QQX7BB93L28`, CHF price, honest unavailable
+  financials), ownership (52 direct subsidiaries total, 25 shown), relationship
+  graph and no page overflow at 390 px. No app console errors.
+- Known global limits: GLEIF matching uses the listing legal name, so entities
+  published only in local script may have no GLEIF match; no LEI or ownership
+  links are shown in that case.
+
 ## Rollback
 
 - Freebuff: redeploy the previous commit's `worker.js` + `dist/`.

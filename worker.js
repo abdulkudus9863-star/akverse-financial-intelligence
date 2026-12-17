@@ -3426,8 +3426,24 @@ function cuCik(value) {
   return digits.padStart(10, "0");
 }
 
+function cuLei(value) {
+  const s = String(value || "").trim().toUpperCase();
+  return /^[A-Z0-9]{18,20}$/.test(s) ? s : "";
+}
+
+function cuSymbol(value) {
+  const s = String(value || "").trim().toUpperCase();
+  return /^[A-Z0-9.\-^]{1,16}$/.test(s) ? s : "";
+}
+
 function cuNorm(s) {
-  return String(s || "").toUpperCase().replace(/&/g, " AND ").replace(/[^A-Z0-9]+/g, " ").trim();
+  return String(s || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/&/g, " AND ")
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
 }
 
 function cuCoreTokens(s) {
@@ -3466,15 +3482,58 @@ async function cuTickerList() {
   });
 }
 
+async function cuGlobalSearch(query) {
+  const q = String(query || "").trim().replace(/\s+/g, " ").slice(0, 80);
+  if (!q) return { fetchedAt: new Date().toISOString(), rows: [] };
+  return cachedJson(`company:global-search:${q.toUpperCase()}`, 6 * 3600_000, false, async () => {
+    try {
+      const payload = await fetchJson(
+        `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=12&newsCount=0&listsCount=0&enableFuzzyQuery=false`,
+        9000,
+      );
+      const rows = [];
+      for (const x of Array.isArray(payload && payload.quotes) ? payload.quotes : []) {
+        if (!x || String(x.quoteType || "").toUpperCase() !== "EQUITY") continue;
+        const symbol = cuSymbol(x.symbol);
+        const name = String(x.longname || x.shortname || "").trim();
+        if (!symbol || !name) continue;
+        rows.push({
+          symbol,
+          name,
+          exchange: String(x.exchDisp || x.exchange || "").trim(),
+          exchangeCode: String(x.exchange || "").trim(),
+          region: String(x.region || "").trim(),
+        });
+      }
+      return { fetchedAt: new Date().toISOString(), rows };
+    } catch {
+      return { fetchedAt: new Date().toISOString(), rows: [] };
+    }
+  });
+}
+
+function cuTextScore(r, Q, QN, tokens) {
+  const t = r.ticker || r.symbol || "";
+  let score = 0;
+  if (t === Q) score = 100;
+  else if (/^[A-Z0-9.\-^]{1,8}$/.test(Q) && t.startsWith(Q)) score = 70;
+  const nn = cuNorm(r.name);
+  const nameTokens = new Set(nn.split(/\s+/).filter(Boolean));
+  if (nn === QN) score = Math.max(score, 95);
+  else if (tokens.length && cuCoreTokens(r.name).join(" ") === tokens.join(" ")) score = Math.max(score, 90 - nn.length / 80);
+  else if (tokens.length && tokens.every((tok) => nameTokens.has(tok))) score = Math.max(score, 60 + Math.min(20, tokens.length * 4) - nn.length / 80);
+  return score;
+}
+
 async function cuSearch(query, exchange) {
   const q = String(query || "").trim().replace(/\s+/g, " ").slice(0, 80);
   if (!q) return { status: "error", message: "q is required" };
-  const data = await cuTickerList();
+  const ex = String(exchange || "").trim();
+  const exFilter = ex && !["all", "all exchanges"].includes(ex.toLowerCase()) ? ex : "";
+  const [data, global] = await Promise.all([cuTickerList(), exFilter ? Promise.resolve(null) : cuGlobalSearch(q)]);
   const Q = q.toUpperCase();
   const QN = cuNorm(q);
   const tokens = cuNorm(q).split(/\s+/).filter((t) => t.length >= 2);
-  const ex = String(exchange || "").trim();
-  const exFilter = ex && !["all", "all exchanges"].includes(ex.toLowerCase()) ? ex : "";
   const pool = exFilter
     ? data.rows.filter((r) =>
         exFilter.toLowerCase() === "other"
@@ -3482,32 +3541,53 @@ async function cuSearch(query, exchange) {
           : r.exchange.toLowerCase() === exFilter.toLowerCase(),
       )
     : data.rows;
-  const scored = [];
+  const secScored = [];
+  const secTickers = new Set();
   for (const r of pool) {
-    const t = r.ticker;
-    let score = 0;
-    if (t === Q) score = 100;
-    else if (/^[A-Z0-9.\-]{1,6}$/.test(Q) && t.startsWith(Q)) score = 70;
-    const nn = cuNorm(r.name);
-    const nameTokens = new Set(nn.split(/\s+/).filter(Boolean));
-    if (nn === QN) score = Math.max(score, 95);
-    else if (tokens.length && cuCoreTokens(r.name).join(" ") === tokens.join(" ")) score = Math.max(score, 90);
-    else if (tokens.length && tokens.every((tok) => nameTokens.has(tok))) score = Math.max(score, 60 + Math.min(20, tokens.length * 4) - nn.length / 80);
-    if (score > 0) scored.push({ r, score });
+    const score = cuTextScore(r, Q, QN, tokens);
+    if (score > 0) {
+      secScored.push({ r, score });
+      secTickers.add(r.ticker);
+    }
   }
-  scored.sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name));
-  const items = scored.slice(0, 20).map(({ r }) => ({ cik: r.cik, name: r.name, ticker: r.ticker, exchange: r.exchange }));
+  secScored.sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name));
+  const secItems = secScored.map(({ r }) => ({ kind: "sec", cik: r.cik, lei: "", name: r.name, ticker: r.ticker, exchange: r.exchange, source: "SEC EDGAR" }));
+
+  const globalScored = [];
+  for (const r of (global && global.rows) || []) {
+    if (secTickers.has(r.symbol)) continue;
+    const score = cuTextScore(r, Q, QN, tokens);
+    if (score > 0) globalScored.push({ r, score });
+  }
+  globalScored.sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name));
+  const globalItems = globalScored.slice(0, 10).map(({ r }) => ({
+    kind: "global",
+    cik: "",
+    lei: "",
+    name: r.name,
+    ticker: r.symbol,
+    symbol: r.symbol,
+    exchange: r.exchange,
+    exchangeCode: r.exchangeCode,
+    region: r.region,
+    source: "Yahoo Finance global listings",
+  }));
+  const total = secScored.length + globalScored.length;
+  const items = [...secItems, ...globalItems].slice(0, 20);
   return {
     status: "connected",
     view: "search",
     query: q,
     exchange: exFilter || "All exchanges",
-    total: scored.length,
+    total,
     returned: items.length,
     items,
     exchangeOptions: ["All exchanges", ...CU_EXCHANGE_OPTIONS],
-    source: "SEC EDGAR company_tickers_exchange.json (US-listed SEC registrants)",
+    source: "SEC EDGAR company_tickers_exchange.json (US-listed SEC registrants) + Yahoo Finance global symbol search (non-SEC listings)",
     sourceUrl: "https://www.sec.gov/edgar/searchedgar/companysearch",
+    note: exFilter
+      ? "The exchange filter applies to SEC EDGAR listings. Set Exchange to All exchanges to include global listings from Yahoo Finance."
+      : "SEC EDGAR rows open SEC profiles. Global rows open a profile with a Yahoo Finance price and, when matched, a GLEIF legal entity record.",
     fetchedAt: data.fetchedAt,
     writes: 0,
   };
@@ -3578,27 +3658,36 @@ async function cuCompanyRecord(cik) {
 }
 
 async function cuQuote(ticker) {
-  const symbol = String(ticker || "").replace(/\./g, "-");
-  if (!symbol) return null;
-  return cachedJson(`company:quote:${symbol}`, 10 * 60_000, false, async () => {
-    try {
-      const payload = await fetchJson(
-        `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=1d`,
-        9000,
-      );
-      const meta = (payload && payload.chart && payload.chart.result && payload.chart.result[0] && payload.chart.result[0].meta) || {};
-      const price = toNumber(meta.regularMarketPrice);
-      if (price === null) return null;
-      return {
-        symbol,
-        price,
-        currency: String(meta.currency || ""),
-        exchange: String(meta.fullExchangeName || meta.exchangeName || ""),
-        asOf: meta.regularMarketTime ? new Date(meta.regularMarketTime * 1000).toISOString() : "",
-      };
-    } catch {
-      return null;
+  const raw = String(ticker || "").trim().toUpperCase();
+  if (!raw) return null;
+  return cachedJson(`company:quote:${raw.replace(/[^A-Z0-9.\-^]/g, "_")}`, 10 * 60_000, false, async () => {
+    const candidates = [raw];
+    const dashed = raw.replace(/\./g, "-");
+    if (dashed !== raw) candidates.push(dashed);
+    for (const symbol of candidates) {
+      try {
+        const payload = await fetchJson(
+          `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=1d`,
+          9000,
+        );
+        const meta = (payload && payload.chart && payload.chart.result && payload.chart.result[0] && payload.chart.result[0].meta) || {};
+        const price = toNumber(meta.regularMarketPrice);
+        if (price === null) continue;
+        return {
+          symbol,
+          price,
+          currency: String(meta.currency || ""),
+          exchange: String(meta.fullExchangeName || meta.exchangeName || ""),
+          exchangeCode: String(meta.exchangeName || ""),
+          name: String(meta.shortName || meta.longName || ""),
+          longName: String(meta.longName || meta.shortName || ""),
+          asOf: meta.regularMarketTime ? new Date(meta.regularMarketTime * 1000).toISOString() : "",
+        };
+      } catch {
+        /* try the next symbol form */
+      }
     }
+    return null;
   });
 }
 
@@ -3797,6 +3886,242 @@ async function cuProfile(cik) {
         "Financial values are the latest annual figures tagged in SEC XBRL filings (10-K, 20-F or 40-F).",
         "Market capitalisation, P/E ratio and dividend yield are calculated from the latest price and reported figures. They are estimates, not official values.",
         "Employees and business descriptions are not published in these SEC data files, so they are not shown.",
+      ],
+    };
+  });
+}
+
+function cuGleifAddress(a) {
+  const addr = a || {};
+  const lines = Array.isArray(addr.addressLines) ? addr.addressLines.filter(Boolean).map(String) : [];
+  return {
+    lines,
+    street: lines.join(", "),
+    city: String(addr.city || ""),
+    region: String(addr.region || ""),
+    country: String(addr.country || ""),
+    zip: String(addr.postalCode || ""),
+  };
+}
+
+function cuGleifDetailRecord(r) {
+  const at = (r && r.attributes) || {};
+  const e = at.entity || {};
+  const reg = at.registration || {};
+  const otherNames = Array.isArray(e.transliteratedOtherNames)
+    ? e.transliteratedOtherNames.map((n) => n && n.name).filter(Boolean)
+    : [];
+  return {
+    lei: (r && r.id) || "",
+    name: String((e.legalName && e.legalName.name) || ""),
+    otherNames,
+    jurisdiction: String(e.jurisdiction || ""),
+    status: String(e.status || ""),
+    registration: String(reg.status || ""),
+    legalForm: String((e.legalForm && e.legalForm.id) || ""),
+    category: String(e.category || ""),
+    registeredAs: String(e.registeredAs || ""),
+    registeredAt: String((e.registeredAt && e.registeredAt.id) || (at.registrationAuthority && at.registrationAuthority.id) || ""),
+    legalAddress: cuGleifAddress(e.legalAddress),
+    headquarters: cuGleifAddress(e.headquartersAddress || e.legalAddress),
+    initialRegistrationDate: String(reg.initialRegistrationDate || "").slice(0, 10),
+    lastUpdateDate: String(reg.lastUpdateDate || "").slice(0, 10),
+    nextRenewalDate: String(reg.nextRenewalDate || "").slice(0, 10),
+    managingLou: String(reg.managingLou || ""),
+    corroborationLevel: String(reg.corroborationLevel || ""),
+  };
+}
+
+async function cuGleifRecord(lei) {
+  return cachedJson(`company:gleif-rec:${lei}`, 12 * 3600_000, false, async () => {
+    const full = await cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(lei)}`);
+    return cuGleifDetailRecord(full && full.data);
+  });
+}
+
+function cuEmptyFinancials(source, error) {
+  return {
+    source,
+    available: false,
+    error,
+    revenue: null,
+    netIncome: null,
+    epsDiluted: null,
+    dividendsPerShare: null,
+    totalAssets: null,
+    totalLiabilities: null,
+    stockholdersEquity: null,
+    cash: null,
+    shares: null,
+  };
+}
+
+function cuGlobalSources(symbol, quote, registry) {
+  const sources = [];
+  if (quote) {
+    sources.push({ name: "Yahoo Finance chart API (price and listing data)", url: `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}` });
+  }
+  if (registry) {
+    sources.push({ name: "GLEIF legal entity record", url: `https://search.gleif.org/#/record/${encodeURIComponent(registry.lei)}` });
+  }
+  return sources;
+}
+
+async function cuGlobalProfile(symbol) {
+  const sym = cuSymbol(symbol);
+  if (!sym) return { status: "error", message: "symbol must be a valid listing ticker (up to 16 characters)" };
+  return cachedJson(`company:global-profile:${sym}`, 30 * 60_000, false, async () => {
+    const quote = await cuQuote(sym);
+    const displayName = quote ? quote.longName || quote.name || sym : "";
+    if (!quote || !displayName) {
+      return {
+        status: "not-found",
+        view: "profile",
+        kind: "global",
+        fetchedAt: new Date().toISOString(),
+        message: "No global listing data was returned for this ticker. Check the symbol, for example 7203.T or NESN.SW.",
+        writes: 0,
+      };
+    }
+    let registry = null;
+    try {
+      const match = await cuGleifMatch(`sym-${sym}`, quote.longName || quote.name || sym);
+      if (match && match.lei) registry = await cuGleifRecord(match.lei);
+    } catch {
+      registry = null;
+    }
+    const emptyAddr = cuGleifAddress(null);
+    const exchange = quote.exchange || "";
+    const name = displayName;
+    const fin = cuEmptyFinancials(
+      "Not available from the connected global sources",
+      "Financial statements are not included in the connected global listing data (Yahoo Finance price data) or GLEIF registry data. They are not estimated.",
+    );
+    return {
+      status: "connected",
+      view: "profile",
+      kind: "global",
+      fetchedAt: new Date().toISOString(),
+      writes: 0,
+      sources: cuGlobalSources(sym, quote, registry),
+      company: { cik: "", lei: registry ? registry.lei : "", name, ticker: sym, tickers: [sym], exchanges: exchange ? [exchange] : [], symbol: sym },
+      overview: {
+        legalName: registry ? registry.name : name,
+        lei: registry ? registry.lei : "",
+        cik: "",
+        tickers: [sym],
+        exchanges: exchange ? [exchange] : [],
+        symbol: sym,
+        sic: "",
+        sicDescription: "",
+        entityType: registry ? registry.category : "",
+        category: "",
+        fiscalYearEnd: "",
+        stateOfIncorporation: "",
+        jurisdiction: registry ? registry.jurisdiction : "",
+        legalForm: registry ? registry.legalForm : "",
+        entityCategory: registry ? registry.category : "",
+        registrationStatus: registry ? registry.registration : "",
+        registeredAs: registry ? registry.registeredAs : "",
+        registeredAt: registry ? registry.registeredAt : "",
+        managingLou: registry ? registry.managingLou : "",
+        registeredDate: registry ? registry.initialRegistrationDate : "",
+        registryUpdated: registry ? registry.lastUpdateDate : "",
+        entityStatus: registry ? registry.status : "",
+        headquarters: registry ? registry.headquarters : emptyAddr,
+        legalAddress: registry ? registry.legalAddress : emptyAddr,
+        phone: "",
+        website: "",
+        investorWebsite: "",
+        formerNames: [],
+        description: "",
+      },
+      financials: { currency: quote.currency || "", ...fin },
+      quote,
+      derived: { marketCap: null, peRatio: null, dividendYield: null },
+      filings: [],
+      notes: [
+        "This company is shown from global listing data (Yahoo Finance) and, when a match is found, the GLEIF legal entity registry. It is not an SEC EDGAR company record.",
+        "Financial statements, share count, P/E and dividend yield are not available from these sources for this company, so they are not shown or estimated.",
+        "Corporate ownership and subsidiary links come from GLEIF control records. GLEIF does not publish exact ownership percentages.",
+        "Share prices come from Yahoo Finance and may be delayed or unavailable. Nothing here is investment advice.",
+      ],
+    };
+  });
+}
+
+async function cuLeiProfile(lei) {
+  const id = cuLei(lei);
+  if (!id) return { status: "error", message: "lei must be an 18 to 20 character LEI" };
+  return cachedJson(`company:lei-profile:${id}`, 12 * 3600_000, false, async () => {
+    let registry = null;
+    try {
+      registry = await cuGleifRecord(id);
+    } catch {
+      registry = null;
+    }
+    if (!registry || !registry.name) {
+      return {
+        status: "not-found",
+        view: "profile",
+        kind: "global",
+        fetchedAt: new Date().toISOString(),
+        message: "No GLEIF legal entity record was found for this LEI.",
+        writes: 0,
+      };
+    }
+    const fin = cuEmptyFinancials(
+      "Not available from the connected global sources",
+      "GLEIF publishes legal entity registration data and control links. It does not publish financial statements, share prices or filings, so these fields are not shown or estimated.",
+    );
+    return {
+      status: "connected",
+      view: "profile",
+      kind: "global",
+      fetchedAt: new Date().toISOString(),
+      writes: 0,
+      sources: cuGlobalSources("", null, registry),
+      company: { cik: "", lei: registry.lei, name: registry.name, ticker: "", tickers: [], exchanges: [], symbol: "" },
+      overview: {
+        legalName: registry.name,
+        lei: registry.lei,
+        cik: "",
+        tickers: [],
+        exchanges: [],
+        symbol: "",
+        sic: "",
+        sicDescription: "",
+        entityType: registry.category,
+        category: "",
+        fiscalYearEnd: "",
+        stateOfIncorporation: "",
+        jurisdiction: registry.jurisdiction,
+        legalForm: registry.legalForm,
+        entityCategory: registry.category,
+        registrationStatus: registry.registration,
+        registeredAs: registry.registeredAs,
+        registeredAt: registry.registeredAt,
+        managingLou: registry.managingLou,
+        registeredDate: registry.initialRegistrationDate,
+        registryUpdated: registry.lastUpdateDate,
+        entityStatus: registry.status,
+        headquarters: registry.headquarters,
+        legalAddress: registry.legalAddress,
+        phone: "",
+        website: "",
+        investorWebsite: "",
+        formerNames: [],
+        description: "",
+      },
+      financials: { currency: "", ...fin },
+      quote: null,
+      derived: { marketCap: null, peRatio: null, dividendYield: null },
+      filings: [],
+      notes: [
+        "This company is shown from the GLEIF global legal entity registry using its Legal Entity Identifier (LEI).",
+        "GLEIF publishes registration data and control links. It does not publish financial statements, share prices or filings.",
+        "GLEIF does not publish exact ownership percentages, so none are shown or estimated.",
+        "Nothing here is investment advice.",
       ],
     };
   });
@@ -4035,6 +4360,159 @@ async function cuOwnership(cik) {
   });
 }
 
+async function cuOwnershipRelations(base, ent, matchedBy) {
+  const lei = ent.lei;
+  const [directRes, ultRes, childRes] = await Promise.allSettled([
+    cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(lei)}/direct-parent-relationship`),
+    cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(lei)}/ultimate-parent-relationship`),
+    cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(lei)}/direct-children?page%5Bsize%5D=25`),
+  ]);
+  const parentRef = (settled, relationLabel) => {
+    if (settled.status !== "fulfilled") return null;
+    const rel = settled.value && settled.value.data && settled.value.data.attributes && settled.value.data.attributes.relationship;
+    if (!rel || !rel.endNode || !rel.endNode.id) return null;
+    const periods = Array.isArray(rel.periods) ? rel.periods : [];
+    const period = periods.find((p) => p && p.type === "RELATIONSHIP_PERIOD") || periods[0] || {};
+    return {
+      lei: rel.endNode.id,
+      relationType: rel.type || "",
+      relation: relationLabel,
+      status: rel.status || "",
+      since: String(period.startDate || (settled.value.data.attributes && settled.value.data.attributes.validFrom) || "").slice(0, 10),
+    };
+  };
+  const resolveParent = async (ref) => {
+    if (!ref) return null;
+    try {
+      const full = await cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(ref.lei)}`);
+      const e = cuGleifEntity(full && full.data);
+      return { ...ref, name: e.name, otherNames: e.otherNames, jurisdiction: e.jurisdiction, status: e.status, registration: e.registration };
+    } catch {
+      return { ...ref, name: ref.lei, otherNames: [], jurisdiction: "", status: "", registration: "" };
+    }
+  };
+  const [directParent, ultimateParent] = await Promise.all([
+    resolveParent(parentRef(directRes, "Direct parent")),
+    resolveParent(parentRef(ultRes, "Ultimate parent")),
+  ]);
+  const children = [];
+  let childrenTotal = 0;
+  let childrenError = "";
+  if (childRes.status === "fulfilled") {
+    const payload = childRes.value || {};
+    const pagination = payload.meta && payload.meta.pagination;
+    childrenTotal = Number(pagination && pagination.total != null ? pagination.total : (payload.data || []).length) || 0;
+    for (const r of (payload.data || []).slice(0, 25)) {
+      const e = cuGleifEntity(r);
+      children.push({ name: e.name, lei: e.lei, jurisdiction: e.jurisdiction, status: e.status, registration: e.registration });
+    }
+  } else {
+    childrenError = "GLEIF subsidiary records were unavailable for this request.";
+  }
+  return {
+    ...base,
+    status: "connected",
+    entity: {
+      lei: ent.lei,
+      legalName: ent.name,
+      otherNames: ent.otherNames || [],
+      jurisdiction: ent.jurisdiction,
+      status: ent.status,
+      registration: ent.registration,
+      matchScore: ent.matchScore != null ? ent.matchScore : null,
+      matchedOn: ent.matchedOn || "",
+    },
+    matchedBy,
+    parents: [ultimateParent, directParent].filter(Boolean),
+    children,
+    childrenTotal,
+    childrenError,
+    note: "GLEIF publishes parent and subsidiary control relationships (consolidation). It does not publish exact ownership percentages, so no percentage is shown or estimated.",
+  };
+}
+
+async function cuOwnershipByLei(lei) {
+  const id = cuLei(lei);
+  if (!id) return { status: "error", message: "lei must be an 18 to 20 character LEI" };
+  return cachedJson(`company:ownership-lei:${id}`, 12 * 3600_000, false, async () => {
+    const rec = await cuGleifRecord(id).catch(() => null);
+    const base = {
+      view: "ownership",
+      kind: "global",
+      lei: id,
+      company: { cik: "", lei: id, name: (rec && rec.name) || id, ticker: "" },
+      fetchedAt: new Date().toISOString(),
+      writes: 0,
+      source: "GLEIF Global LEI Foundation",
+      sourceUrl: "https://search.gleif.org/",
+      percentagesPublished: false,
+    };
+    if (!rec || !rec.name) {
+      return {
+        ...base,
+        status: "not-found",
+        entity: null,
+        matchedBy: "",
+        parents: [],
+        children: [],
+        childrenTotal: 0,
+        message: "No GLEIF legal entity record was found for this LEI, so ownership links are not shown.",
+      };
+    }
+    return cuOwnershipRelations(base, { ...rec, matchScore: 1, matchedOn: "LEI" }, "LEI selected from GLEIF registry");
+  });
+}
+
+async function cuGlobalOwnership(symbol) {
+  const sym = cuSymbol(symbol);
+  if (!sym) return { status: "error", message: "symbol must be a valid listing ticker (up to 16 characters)" };
+  return cachedJson(`company:ownership-global:${sym}`, 12 * 3600_000, false, async () => {
+    const quote = await cuQuote(sym);
+    const name = quote ? quote.longName || quote.name : "";
+    const base = {
+      view: "ownership",
+      kind: "global",
+      symbol: sym,
+      lei: "",
+      company: { cik: "", lei: "", name: name || sym, ticker: sym },
+      fetchedAt: new Date().toISOString(),
+      writes: 0,
+      source: "GLEIF Global LEI Foundation",
+      sourceUrl: "https://search.gleif.org/",
+      percentagesPublished: false,
+    };
+    if (!quote || !name) {
+      return {
+        ...base,
+        status: "not-found",
+        entity: null,
+        matchedBy: "",
+        parents: [],
+        children: [],
+        childrenTotal: 0,
+        message: "No global listing or GLEIF entity was found for this ticker, so ownership links are not shown.",
+      };
+    }
+    const match = await cuGleifMatch(`sym-${sym}`, name).catch(() => null);
+    if (!match) {
+      return {
+        ...base,
+        status: "not-found",
+        entity: null,
+        matchedBy: "",
+        parents: [],
+        children: [],
+        childrenTotal: 0,
+        message: "No GLEIF entity with a similar legal name was found, so ownership links are not shown for this company.",
+      };
+    }
+    base.lei = match.lei;
+    base.company.lei = match.lei;
+    base.company.name = match.name || name;
+    return cuOwnershipRelations(base, match, `GLEIF name match (${match.matchedOn || "legal name"}, similarity ${match.matchScore != null ? match.matchScore : "n/a"})`);
+  });
+}
+
 async function companyRequest(url) {
   const view = (url.searchParams.get("view") || "search").toLowerCase();
   if (view === "search") {
@@ -4043,15 +4521,31 @@ async function companyRequest(url) {
     return cuSearch(q, (url.searchParams.get("exchange") || "").trim());
   }
   if (view === "profile" || view === "ownership") {
-    const cik = cuCik(url.searchParams.get("cik"));
-    if (!cik) return { status: "error", message: "cik must be a numeric SEC CIK (up to 10 digits)" };
-    try {
-      return view === "profile" ? await cuProfile(cik) : await cuOwnership(cik);
-    } catch (err) {
-      const msg = String((err && err.message) || err);
-      if (/HTTP 404/.test(msg)) return { status: "not-found", view, message: "No SEC registrant was found for this CIK.", fetchedAt: new Date().toISOString() };
-      throw err;
+    const rawCik = url.searchParams.get("cik");
+    const rawLei = url.searchParams.get("lei");
+    const rawSymbol = url.searchParams.get("symbol");
+    if (rawCik != null && rawCik.trim() !== "") {
+      const cik = cuCik(rawCik);
+      if (!cik) return { status: "error", message: "cik must be a numeric SEC CIK (up to 10 digits)" };
+      try {
+        return view === "profile" ? await cuProfile(cik) : await cuOwnership(cik);
+      } catch (err) {
+        const msg = String((err && err.message) || err);
+        if (/HTTP 404/.test(msg)) return { status: "not-found", view, message: "No SEC registrant was found for this CIK.", fetchedAt: new Date().toISOString() };
+        throw err;
+      }
     }
+    if (rawLei != null && rawLei.trim() !== "") {
+      const lei = cuLei(rawLei);
+      if (!lei) return { status: "error", message: "lei must be an 18 to 20 character Legal Entity Identifier" };
+      return view === "profile" ? await cuLeiProfile(lei) : await cuOwnershipByLei(lei);
+    }
+    if (rawSymbol != null && rawSymbol.trim() !== "") {
+      const symbol = cuSymbol(rawSymbol);
+      if (!symbol) return { status: "error", message: "symbol must be a valid listing ticker (up to 16 characters)" };
+      return view === "profile" ? await cuGlobalProfile(symbol) : await cuGlobalOwnership(symbol);
+    }
+    return { status: "error", message: "cik, lei or symbol is required" };
   }
   if (view === "compare") {
     const raw = (url.searchParams.get("ciks") || "").split(",").map((s) => s.trim()).filter(Boolean);
