@@ -1,4 +1,4 @@
-name: AKVERSE GLOBAL background sync
+name: AKVERSE FINANCIAL INTELLIGENCE background sync
 
 # Independent data collection. Each module is its own job with its own
 # concurrency group, state, lock and write budget. The site Worker owns the
