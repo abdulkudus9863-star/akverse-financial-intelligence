@@ -40,12 +40,14 @@ Everything else was missing from GitHub.
 | Global IPO Intelligence | Exists with D1 storage and sync |
 | Global news and financial research | Exists (RSS feeds, edge-cached) |
 | Market sessions and regional intelligence | Exists (computed in frontend, no server storage) |
-| Corporate and company intelligence | **No source exists.** Not built. |
+| Corporate and company intelligence | **Built in this change (Company Universe, Section 8).** Live read-only `/api/company` views over SEC EDGAR (search, profile, XBRL financials, recent filings, comparison) and GLEIF (ownership and subsidiary links), plus local watchlists. Events, AI research and full-text filing search remain not built and labelled coming soon. See `docs/COMPANY_UNIVERSE.md`. |
 | Stored market/economic history in D1 | **No schema or job exists.** Not built. |
 | Tariff Intelligence (Section 7) | **Built in this change.** `src/tariff.ts`, `src/tariff.css`, `src/tariffData.ts`, `/api/tariff` read-only views, tests and `docs/TARIFF_INTELLIGENCE.md`. Reference DDL is in `database/schema.sql`; no D1 tables were created or written and no write budget is used by map interactions. |
 
-No code was invented for the two missing items. The repository is structured so
-they can be added later as new tables and new jobs without touching existing data.
+No code was invented for the remaining missing items (stored market/economic
+history, full-text filing search, corporate events, AI research). The repository
+is structured so they can be added later as new tables and new jobs without
+touching existing data.
 
 ## 2. Database write audit (cause of the hosting pause)
 

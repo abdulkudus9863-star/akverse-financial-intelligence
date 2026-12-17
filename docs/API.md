@@ -30,13 +30,20 @@ never invented values. Rate limit: 240 requests/minute per IP on read routes,
 | `GET /api/tariff?view=product&importer=ISO3&origin=ISO3&hs=NNNNNN&year=YYYY` | Tariff Intelligence | Product import flow + importer country-level MFN average; product-specific/preferential rates unavailable; `writes: 0` |
 | `GET /api/tariff?view=policy` | Tariff Intelligence | Up to 20 published US Federal Register notices matching `tariff`; not proof a measure is in force; `writes: 0` |
 | `GET /api/tariff?view=agreements` | Tariff Intelligence | Reference list of 9 trade agreements with official source links; `writes: 0` |
+| `GET /api/company?view=search&q=&exchange=` | Company Universe | SEC EDGAR US-listed registrant search (up to 20 rows); exchange filter optional; cache 24 h; `writes: 0` |
+| `GET /api/company?view=profile&cik=` | Company Universe | SEC submissions + latest annual XBRL financials + latest Yahoo price + recent filings; cache 6 h for profile, 12 h for facts; `writes: 0` |
+| `GET /api/company?view=ownership&cik=` | Company Universe | GLEIF entity match, parent links and direct subsidiaries (no ownership percentages); cache 12 h; `writes: 0` |
+| `GET /api/company?view=compare&ciks=A,B,C` | Company Universe | 1–3 unique CIKs; profile columns with latest annual financials and derived market values; `writes: 0` |
 
 Input validation: month must be `YYYY-MM` in 1980–2035; symbols and tickers are
 whitelisted or checked with a strict pattern; stage must be `calendar`, `india`,
 `news` or `all`; unsupported indicators or years return 400. Tariff `iso`,
 `a` and `b` must be 3-letter codes, `hs` must be 4–8 digits, and tariff years
 are clamped to 2015–2024. See `docs/TARIFF_INTELLIGENCE.md` for sources and
-known limits.
+known limits. Company `cik` (and each entry of `ciks`) must be numeric up to 10
+digits; `compare` accepts 1–3 unique CIKs; an unknown SEC registrant or missing
+GLEIF match returns `status: "not-found"` without invented data. See
+`docs/COMPANY_UNIVERSE.md` for sources and known limits.
 
 ## Private write endpoints (require `SYNC_TOKEN`)
 

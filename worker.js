@@ -3405,6 +3405,666 @@ async function tariffRequest(url, env) {
   return { status: "error", message: "Unknown tariff view" };
 }
 
+/* ------------------------------------------------------------------ */
+/* COMPANY UNIVERSE — SEC EDGAR, GLEIF and Yahoo Finance (read-only)   */
+/* ------------------------------------------------------------------ */
+
+const CU_UA = "AKVERSE FINANCIAL INTELLIGENCE research contact@akverse.example";
+const CU_EXCHANGE_OPTIONS = ["NYSE", "Nasdaq", "CBOE", "OTC", "TXSE", "Other"];
+const CU_ANNUAL_FORMS = new Set(["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"]);
+const CU_FILING_FORMS = new Set([
+  "10-K", "10-K/A", "10-Q", "10-Q/A", "8-K", "20-F", "20-F/A", "6-K", "40-F", "40-F/A", "DEF 14A", "S-1", "S-1/A", "424B4",
+]);
+const CU_NAME_STOP = new Set([
+  "THE", "AND", "OF", "INC", "INCORPORATED", "CORP", "CORPORATION", "CO", "COMPANY", "LTD", "LIMITED", "PLC",
+  "LLC", "LP", "SA", "NV", "AG", "SE", "GROUP", "HOLDINGS", "HOLDING",
+]);
+
+function cuCik(value) {
+  const digits = String(value || "").trim().replace(/^0+/, "");
+  if (!/^\d{1,10}$/.test(digits)) return "";
+  return digits.padStart(10, "0");
+}
+
+function cuNorm(s) {
+  return String(s || "").toUpperCase().replace(/&/g, " AND ").replace(/[^A-Z0-9]+/g, " ").trim();
+}
+
+function cuCoreTokens(s) {
+  const all = cuNorm(s).split(/\s+/).filter(Boolean);
+  const core = all.filter((t) => !CU_NAME_STOP.has(t));
+  return core.length ? core : all;
+}
+
+/** Token overlap (Jaccard) after removing common legal suffixes. */
+function cuNameScore(a, b) {
+  const A = cuCoreTokens(a);
+  const B = cuCoreTokens(b);
+  if (!A.length || !B.length) return 0;
+  const setA = new Set(A);
+  const setB = new Set(B);
+  let inter = 0;
+  for (const t of setA) if (setB.has(t)) inter++;
+  const union = setA.size + setB.size - inter;
+  return union ? inter / union : 0;
+}
+
+async function cuTickerList() {
+  return cachedJson("company:sec-tickers-v1", 24 * 3600_000, false, async () => {
+    const raw = await fetchJson("https://www.sec.gov/files/company_tickers_exchange.json", 20000, { "user-agent": CU_UA });
+    const rows = [];
+    for (const r of Array.isArray(raw && raw.data) ? raw.data : []) {
+      const cik = cuCik(r && r[0]);
+      if (!cik) continue;
+      const name = String(r[1] || "").trim();
+      const ticker = String(r[2] || "").trim().toUpperCase();
+      const exchange = String(r[3] || "").trim();
+      if (!name || !ticker) continue;
+      rows.push({ cik, name, ticker, exchange });
+    }
+    return { fetchedAt: new Date().toISOString(), rows };
+  });
+}
+
+async function cuSearch(query, exchange) {
+  const q = String(query || "").trim().replace(/\s+/g, " ").slice(0, 80);
+  if (!q) return { status: "error", message: "q is required" };
+  const data = await cuTickerList();
+  const Q = q.toUpperCase();
+  const QN = cuNorm(q);
+  const tokens = cuNorm(q).split(/\s+/).filter((t) => t.length >= 2);
+  const ex = String(exchange || "").trim();
+  const exFilter = ex && !["all", "all exchanges"].includes(ex.toLowerCase()) ? ex : "";
+  const pool = exFilter
+    ? data.rows.filter((r) =>
+        exFilter.toLowerCase() === "other"
+          ? !r.exchange || !CU_EXCHANGE_OPTIONS.slice(0, 5).some((e) => e.toLowerCase() === r.exchange.toLowerCase())
+          : r.exchange.toLowerCase() === exFilter.toLowerCase(),
+      )
+    : data.rows;
+  const scored = [];
+  for (const r of pool) {
+    const t = r.ticker;
+    let score = 0;
+    if (t === Q) score = 100;
+    else if (/^[A-Z0-9.\-]{1,6}$/.test(Q) && t.startsWith(Q)) score = 70;
+    const nn = cuNorm(r.name);
+    const nameTokens = new Set(nn.split(/\s+/).filter(Boolean));
+    if (nn === QN) score = Math.max(score, 95);
+    else if (tokens.length && cuCoreTokens(r.name).join(" ") === tokens.join(" ")) score = Math.max(score, 90);
+    else if (tokens.length && tokens.every((tok) => nameTokens.has(tok))) score = Math.max(score, 60 + Math.min(20, tokens.length * 4) - nn.length / 80);
+    if (score > 0) scored.push({ r, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name));
+  const items = scored.slice(0, 20).map(({ r }) => ({ cik: r.cik, name: r.name, ticker: r.ticker, exchange: r.exchange }));
+  return {
+    status: "connected",
+    view: "search",
+    query: q,
+    exchange: exFilter || "All exchanges",
+    total: scored.length,
+    returned: items.length,
+    items,
+    exchangeOptions: ["All exchanges", ...CU_EXCHANGE_OPTIONS],
+    source: "SEC EDGAR company_tickers_exchange.json (US-listed SEC registrants)",
+    sourceUrl: "https://www.sec.gov/edgar/searchedgar/companysearch",
+    fetchedAt: data.fetchedAt,
+    writes: 0,
+  };
+}
+
+function cuRecentFilings(raw, cik) {
+  const recent = (raw && raw.filings && raw.filings.recent) || {};
+  const forms = recent.form || [];
+  const dates = recent.filingDate || [];
+  const accessions = recent.accessionNumber || [];
+  const docs = recent.primaryDocument || [];
+  const descriptions = recent.primaryDocDescription || [];
+  const out = [];
+  const cikNum = String(Number(cik));
+  for (let i = 0; i < forms.length && out.length < 14; i++) {
+    if (!CU_FILING_FORMS.has(forms[i])) continue;
+    const accession = String(accessions[i] || "");
+    const doc = String(docs[i] || "");
+    if (!accession || !doc) continue;
+    const plain = accession.replace(/-/g, "");
+    out.push({
+      form: forms[i],
+      date: dates[i] || "",
+      title: descriptions[i] || forms[i],
+      url: `https://www.sec.gov/Archives/edgar/data/${cikNum}/${plain}/${doc}`,
+      indexUrl: `https://www.sec.gov/Archives/edgar/data/${cikNum}/${plain}/${accession}-index.htm`,
+    });
+  }
+  return out;
+}
+
+async function cuCompanyRecord(cik) {
+  return cachedJson(`company:rec:${cik}`, 6 * 3600_000, false, async () => {
+    const raw = await fetchJson(`https://data.sec.gov/submissions/CIK${cik}.json`, 15000, { "user-agent": CU_UA });
+    const addr = (raw && raw.addresses && raw.addresses.business) || {};
+    return {
+      fetchedAt: new Date().toISOString(),
+      cik,
+      name: String((raw && raw.name) || "").trim(),
+      tickers: Array.isArray(raw && raw.tickers) ? raw.tickers.filter(Boolean) : [],
+      exchanges: Array.isArray(raw && raw.exchanges) ? raw.exchanges.filter(Boolean) : [],
+      sic: String((raw && raw.sic) || ""),
+      sicDescription: String((raw && raw.sicDescription) || ""),
+      entityType: String((raw && raw.entityType) || ""),
+      category: String((raw && raw.category) || ""),
+      fiscalYearEnd: String((raw && raw.fiscalYearEnd) || ""),
+      stateOfIncorporation: String((raw && (raw.stateOfIncorporationDescription || raw.stateOfIncorporation)) || ""),
+      phone: String((raw && raw.phones) || ""),
+      website: String((raw && raw.website) || ""),
+      investorWebsite: String((raw && raw.investorWebsite) || ""),
+      lei: String((raw && raw.lei) || ""),
+      description: String((raw && raw.description) || ""),
+      business: {
+        street: [addr.street1, addr.street2].filter(Boolean).join(", "),
+        city: String(addr.city || ""),
+        region: String(addr.stateOrCountryDescription || addr.stateOrCountry || ""),
+        country: String(addr.countryCode || addr.country || ""),
+        zip: String(addr.zipCode || ""),
+      },
+      formerNames: (Array.isArray(raw && raw.formerNames) ? raw.formerNames : []).slice(0, 3).map((f) => ({
+        name: String((f && f.name) || ""),
+        from: String((f && f.from) || "").slice(0, 10),
+        to: String((f && f.to) || "").slice(0, 10),
+      })),
+      filings: cuRecentFilings(raw, cik),
+    };
+  });
+}
+
+async function cuQuote(ticker) {
+  const symbol = String(ticker || "").replace(/\./g, "-");
+  if (!symbol) return null;
+  return cachedJson(`company:quote:${symbol}`, 10 * 60_000, false, async () => {
+    try {
+      const payload = await fetchJson(
+        `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=1d`,
+        9000,
+      );
+      const meta = (payload && payload.chart && payload.chart.result && payload.chart.result[0] && payload.chart.result[0].meta) || {};
+      const price = toNumber(meta.regularMarketPrice);
+      if (price === null) return null;
+      return {
+        symbol,
+        price,
+        currency: String(meta.currency || ""),
+        exchange: String(meta.fullExchangeName || meta.exchangeName || ""),
+        asOf: meta.regularMarketTime ? new Date(meta.regularMarketTime * 1000).toISOString() : "",
+      };
+    } catch {
+      return null;
+    }
+  });
+}
+
+function cuFactRows(facts, taxonomy, tag) {
+  const node = facts && facts[taxonomy] && facts[taxonomy][tag];
+  if (!node || !node.units) return [];
+  const unit = Object.keys(node.units)[0];
+  const rows = node.units[unit];
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((r) => r && typeof r.val === "number" && Number.isFinite(r.val) && r.end)
+    .map((r) => ({
+      start: r.start || "",
+      end: r.end || "",
+      val: r.val,
+      accn: r.accn || "",
+      fy: r.fy ?? null,
+      fp: r.fp || "",
+      form: r.form || "",
+      filed: r.filed || "",
+      frame: r.frame || "",
+      unit,
+    }));
+}
+
+function cuAnnualRow(rows) {
+  const annual = rows
+    .filter((r) => r.start && r.end && CU_ANNUAL_FORMS.has(r.form))
+    .map((r) => ({ ...r, days: (Date.parse(r.end) - Date.parse(r.start)) / 86400000 }))
+    .filter((r) => r.days >= 300 && r.days <= 400);
+  const fy = annual.filter((r) => r.fp === "FY");
+  const pool = fy.length ? fy : annual;
+  pool.sort((a, b) => b.end.localeCompare(a.end) || b.filed.localeCompare(a.filed));
+  return pool[0] || null;
+}
+
+function cuInstantRow(rows) {
+  const instants = rows.filter((r) => !r.start && r.end);
+  const annual = instants.filter((r) => CU_ANNUAL_FORMS.has(r.form));
+  const pool = annual.length ? annual : instants;
+  pool.sort((a, b) => b.end.localeCompare(a.end) || b.filed.localeCompare(a.filed));
+  return pool[0] || null;
+}
+
+function cuLatestRow(rows) {
+  const pool = rows.filter((r) => r.end);
+  pool.sort((a, b) => b.end.localeCompare(a.end) || b.filed.localeCompare(a.filed));
+  return pool[0] || null;
+}
+
+async function cuFinancials(cik) {
+  return cachedJson(`company:facts:${cik}`, 12 * 3600_000, false, async () => {
+    const empty = {
+      source: "SEC EDGAR XBRL company facts",
+      available: false,
+      error: "",
+      revenue: null,
+      netIncome: null,
+      epsDiluted: null,
+      dividendsPerShare: null,
+      totalAssets: null,
+      totalLiabilities: null,
+      stockholdersEquity: null,
+      cash: null,
+      shares: null,
+    };
+    try {
+      const raw = await fetchJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, 25000, { "user-agent": CU_UA });
+      const facts = (raw && raw.facts) || {};
+      const flow = (tags) => {
+        for (const tag of tags) {
+          const hit = cuAnnualRow(cuFactRows(facts, "us-gaap", tag));
+          if (hit) return { tag, ...hit };
+        }
+        return null;
+      };
+      const instant = (tags) => {
+        for (const tag of tags) {
+          const hit = cuInstantRow(cuFactRows(facts, "us-gaap", tag));
+          if (hit) return { tag, ...hit };
+        }
+        return null;
+      };
+      const revenue = flow([
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "Revenues",
+        "RevenueFromContractWithCustomerIncludingAssessedTax",
+        "SalesRevenueNet",
+      ]);
+      const netIncome = flow(["NetIncomeLoss", "ProfitLoss"]);
+      const epsDiluted = flow(["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"]);
+      const dividendsPerShare = flow(["CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid"]);
+      const totalAssets = instant(["Assets"]);
+      const totalLiabilities = instant(["Liabilities"]);
+      const stockholdersEquity = instant(["StockholdersEquity"]);
+      const cash = instant(["CashAndCashEquivalentsAtCarryingValue"]);
+      let shares = null;
+      const deiShares = cuLatestRow(cuFactRows(facts, "dei", "EntityCommonStockSharesOutstanding"));
+      if (deiShares) shares = { tag: "dei:EntityCommonStockSharesOutstanding", ...deiShares };
+      else {
+        const s = instant(["CommonStockSharesOutstanding"]);
+        if (s) shares = s;
+      }
+      const available = Object.keys(facts).length > 0 && Boolean(revenue || netIncome || totalAssets || epsDiluted);
+      return {
+        source: "SEC EDGAR XBRL company facts",
+        available,
+        error: available ? "" : "No annual XBRL financial facts were available for this registrant.",
+        revenue,
+        netIncome,
+        epsDiluted,
+        dividendsPerShare,
+        totalAssets,
+        totalLiabilities,
+        stockholdersEquity,
+        cash,
+        shares,
+      };
+    } catch (err) {
+      return { ...empty, error: String((err && err.message) || err) };
+    }
+  });
+}
+
+function cuPublicFinancials(fin) {
+  if (!fin) return null;
+  const pick = (r) =>
+    r
+      ? { value: r.val, end: r.end, start: r.start || "", fy: r.fy, form: r.form, filed: r.filed, unit: r.unit, tag: r.tag || "" }
+      : null;
+  return {
+    source: fin.source,
+    available: fin.available,
+    error: fin.error,
+    revenue: pick(fin.revenue),
+    netIncome: pick(fin.netIncome),
+    epsDiluted: pick(fin.epsDiluted),
+    dividendsPerShare: pick(fin.dividendsPerShare),
+    totalAssets: pick(fin.totalAssets),
+    totalLiabilities: pick(fin.totalLiabilities),
+    stockholdersEquity: pick(fin.stockholdersEquity),
+    cash: pick(fin.cash),
+    shares: pick(fin.shares),
+  };
+}
+
+async function cuProfile(cik) {
+  return cachedJson(`company:profile:${cik}`, 6 * 3600_000, false, async () => {
+    const rec = await cuCompanyRecord(cik);
+    const ticker = rec.tickers[0] || "";
+    const [facts, quote] = await Promise.all([cuFinancials(cik), ticker ? cuQuote(ticker) : Promise.resolve(null)]);
+    const fin = cuPublicFinancials(facts);
+    const currency = fin && fin.revenue && /^[A-Z]{3}$/.test(fin.revenue.unit || "") ? fin.revenue.unit : "USD";
+    const price = quote ? quote.price : null;
+    const shares = fin && fin.shares ? fin.shares.value : null;
+    const eps = fin && fin.epsDiluted ? fin.epsDiluted.value : null;
+    const dps = fin && fin.dividendsPerShare ? fin.dividendsPerShare.value : null;
+    const marketCap = price !== null && shares !== null ? { value: price * shares, currency: (quote && quote.currency) || currency, basis: "Latest price × latest reported shares outstanding" } : null;
+    const peRatio = price !== null && eps !== null && eps > 0 ? { value: price / eps, basis: "Latest price ÷ diluted EPS (latest annual)" } : null;
+    const dividendYield = price !== null && dps !== null && dps > 0 ? { value: (dps / price) * 100, unit: "%", basis: "Latest annual dividend per share ÷ latest price" } : null;
+    const sources = [
+      { name: "SEC EDGAR company submissions", url: `https://data.sec.gov/submissions/CIK${cik}.json` },
+      { name: "SEC EDGAR XBRL company facts", url: `https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, available: Boolean(fin && fin.available) },
+    ];
+    if (quote) sources.push({ name: "Yahoo Finance chart API (price only)", url: `https://finance.yahoo.com/quote/${encodeURIComponent(ticker)}` });
+    return {
+      status: "connected",
+      view: "profile",
+      fetchedAt: new Date().toISOString(),
+      writes: 0,
+      sources,
+      company: { cik, name: rec.name, ticker, tickers: rec.tickers, exchanges: rec.exchanges },
+      overview: {
+        legalName: rec.name,
+        cik,
+        tickers: rec.tickers,
+        exchanges: rec.exchanges,
+        sic: rec.sic,
+        sicDescription: rec.sicDescription,
+        entityType: rec.entityType,
+        category: rec.category,
+        fiscalYearEnd: rec.fiscalYearEnd,
+        stateOfIncorporation: rec.stateOfIncorporation,
+        headquarters: rec.business,
+        phone: rec.phone,
+        website: rec.website,
+        investorWebsite: rec.investorWebsite,
+        formerNames: rec.formerNames,
+        description: rec.description,
+      },
+      financials: { currency, ...fin },
+      quote: quote || null,
+      derived: { marketCap, peRatio, dividendYield },
+      filings: rec.filings,
+      notes: [
+        "Financial values are the latest annual figures tagged in SEC XBRL filings (10-K, 20-F or 40-F).",
+        "Market capitalisation, P/E ratio and dividend yield are calculated from the latest price and reported figures. They are estimates, not official values.",
+        "Employees and business descriptions are not published in these SEC data files, so they are not shown.",
+      ],
+    };
+  });
+}
+
+async function cuCompare(ciks) {
+  const columns = await Promise.all(
+    ciks.map(async (cik) => {
+      try {
+        const p = await cuProfile(cik);
+        return {
+          cik,
+          status: "connected",
+          name: p.company.name,
+          ticker: p.company.ticker,
+          tickers: p.company.tickers,
+          exchange: p.overview.exchanges[0] || "",
+          exchanges: p.overview.exchanges,
+          headquarters: p.overview.headquarters,
+          fiscalYearEnd: p.overview.fiscalYearEnd,
+          currency: p.financials.currency,
+          financials: p.financials,
+          quote: p.quote,
+          derived: p.derived,
+          sources: p.sources,
+        };
+      } catch (err) {
+        return { cik, status: "unavailable", name: "", ticker: "", message: String((err && err.message) || err) };
+      }
+    }),
+  );
+  return {
+    status: columns.some((c) => c.status === "connected") ? "connected" : "unavailable",
+    view: "compare",
+    fetchedAt: new Date().toISOString(),
+    writes: 0,
+    columns,
+    sources: ["SEC EDGAR company submissions", "SEC EDGAR XBRL company facts", "Yahoo Finance chart API (price only)"],
+    notes: [
+      "Each column shows the latest annual SEC XBRL figures and the latest available price.",
+      "Market capitalisation is the latest price multiplied by the latest reported shares outstanding. It is an estimate.",
+    ],
+  };
+}
+
+async function cuGleifJson(url) {
+  const raw = await fetchText(url, 14000, { "user-agent": CU_UA, accept: "application/vnd.api+json" });
+  return JSON.parse(raw);
+}
+
+function cuGleifEntity(r) {
+  const e = (r && r.attributes && r.attributes.entity) || {};
+  const otherNames = Array.isArray(e.transliteratedOtherNames)
+    ? e.transliteratedOtherNames.map((n) => n && n.name).filter(Boolean)
+    : [];
+  return {
+    lei: (r && r.id) || "",
+    name: String((e.legalName && e.legalName.name) || ""),
+    otherNames,
+    jurisdiction: String(e.jurisdiction || ""),
+    status: String(e.status || ""),
+    registration: String((r && r.attributes && r.attributes.registration && r.attributes.registration.status) || ""),
+  };
+}
+
+async function cuGleifMatch(cik, name) {
+  return cachedJson(`company:gleif-match:${cik}`, 7 * 24 * 3600_000, false, async () => {
+    const target = String(name || "").trim();
+    if (!target) return null;
+    const candidates = new Map();
+    const add = (ent) => {
+      if (!ent || !ent.lei || candidates.has(ent.lei)) return;
+      const prev = candidates.get(ent.lei);
+      if (prev) return;
+      candidates.set(ent.lei, ent);
+    };
+    try {
+      const d = await cuGleifJson(`https://api.gleif.org/api/v1/lei-records?filter%5Bentity.legalName%5D=${encodeURIComponent(target)}&page%5Bsize%5D=5`);
+      for (const r of (d && d.data) || []) add(cuGleifEntity(r));
+    } catch {
+      /* try the next lookup */
+    }
+    try {
+      const d = await cuGleifJson(`https://api.gleif.org/api/v1/fuzzycompletions?field=entity.legalName&q=${encodeURIComponent(target)}&page%5Bsize%5D=8`);
+      for (const item of ((d && d.data) || []).slice(0, 8)) {
+        const lei = item && item.relationships && item.relationships["lei-records"] && item.relationships["lei-records"].data && item.relationships["lei-records"].data.id;
+        if (!lei) continue;
+        add({ lei, name: String((item.attributes && item.attributes.value) || ""), otherNames: [], jurisdiction: "", status: "", registration: "" });
+      }
+    } catch {
+      /* try the next lookup */
+    }
+    try {
+      const shortQuery = cuCoreTokens(target).join(" ") || target;
+      const d = await cuGleifJson(`https://api.gleif.org/api/v1/lei-records?filter%5Bfulltext%5D=${encodeURIComponent(shortQuery)}&page%5Bsize%5D=8`);
+      for (const r of (d && d.data) || []) add(cuGleifEntity(r));
+    } catch {
+      /* try the next lookup */
+    }
+    const score = (ent) => Math.max(cuNameScore(target, ent.name), ...ent.otherNames.map((n) => cuNameScore(target, n)));
+    const ranked = Array.from(candidates.values())
+      .map((ent) => ({ ent, score: score(ent) }))
+      .filter((x) => x.score >= 0.8);
+    ranked.sort((a, b) => b.score - a.score || (b.ent.registration === "ISSUED") - (a.ent.registration === "ISSUED"));
+    const best = ranked[0];
+    if (!best) return null;
+    try {
+      const full = await cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(best.ent.lei)}`);
+      const ent = cuGleifEntity(full && full.data);
+      return {
+        ...ent,
+        matchScore: Number(best.score.toFixed(2)),
+        matchedOn: cuNameScore(target, ent.name) >= 0.8 ? "legal name" : "transliterated legal name",
+      };
+    } catch {
+      return { ...best.ent, matchScore: Number(best.score.toFixed(2)), matchedOn: "legal name" };
+    }
+  });
+}
+
+async function cuOwnership(cik) {
+  return cachedJson(`company:ownership:${cik}`, 12 * 3600_000, false, async () => {
+    const rec = await cuCompanyRecord(cik);
+    const base = {
+      view: "ownership",
+      cik,
+      company: { cik, name: rec.name, ticker: rec.tickers[0] || "" },
+      fetchedAt: new Date().toISOString(),
+      writes: 0,
+      source: "GLEIF Global LEI Foundation",
+      sourceUrl: "https://search.gleif.org/",
+      percentagesPublished: false,
+    };
+    let ent = null;
+    let matchedBy = "";
+    if (rec.lei && /^[A-Z0-9]{18,20}$/.test(rec.lei)) {
+      try {
+        const full = await cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(rec.lei)}`);
+        ent = { ...cuGleifEntity(full && full.data), matchScore: 1, matchedOn: "SEC submissions LEI field" };
+        matchedBy = "LEI published in SEC submissions";
+      } catch {
+        ent = null;
+      }
+    }
+    if (!ent) {
+      try {
+        const m = await cuGleifMatch(cik, rec.name);
+        if (m) {
+          ent = m;
+          matchedBy = `GLEIF name match (${m.matchedOn}, similarity ${m.matchScore})`;
+        }
+      } catch {
+        ent = null;
+      }
+    }
+    if (!ent) {
+      return {
+        ...base,
+        status: "not-found",
+        entity: null,
+        matchedBy: "",
+        parents: [],
+        children: [],
+        childrenTotal: 0,
+        message: "No GLEIF entity with a similar legal name was found, so ownership links are not shown for this company.",
+      };
+    }
+    const lei = ent.lei;
+    const [directRes, ultRes, childRes] = await Promise.allSettled([
+      cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(lei)}/direct-parent-relationship`),
+      cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(lei)}/ultimate-parent-relationship`),
+      cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(lei)}/direct-children?page%5Bsize%5D=25`),
+    ]);
+    const parentRef = (settled, relationLabel) => {
+      if (settled.status !== "fulfilled") return null;
+      const rel = settled.value && settled.value.data && settled.value.data.attributes && settled.value.data.attributes.relationship;
+      if (!rel || !rel.endNode || !rel.endNode.id) return null;
+      const periods = Array.isArray(rel.periods) ? rel.periods : [];
+      const period = periods.find((p) => p && p.type === "RELATIONSHIP_PERIOD") || periods[0] || {};
+      return {
+        lei: rel.endNode.id,
+        relationType: rel.type || "",
+        relation: relationLabel,
+        status: rel.status || "",
+        since: String(period.startDate || (settled.value.data.attributes && settled.value.data.attributes.validFrom) || "").slice(0, 10),
+      };
+    };
+    const resolveParent = async (ref) => {
+      if (!ref) return null;
+      try {
+        const full = await cuGleifJson(`https://api.gleif.org/api/v1/lei-records/${encodeURIComponent(ref.lei)}`);
+        const e = cuGleifEntity(full && full.data);
+        return { ...ref, name: e.name, otherNames: e.otherNames, jurisdiction: e.jurisdiction, status: e.status, registration: e.registration };
+      } catch {
+        return { ...ref, name: ref.lei, otherNames: [], jurisdiction: "", status: "", registration: "" };
+      }
+    };
+    const [directParent, ultimateParent] = await Promise.all([
+      resolveParent(parentRef(directRes, "Direct parent")),
+      resolveParent(parentRef(ultRes, "Ultimate parent")),
+    ]);
+    const children = [];
+    let childrenTotal = 0;
+    let childrenError = "";
+    if (childRes.status === "fulfilled") {
+      const payload = childRes.value || {};
+      const pagination = payload.meta && payload.meta.pagination;
+      childrenTotal = Number(pagination && pagination.total != null ? pagination.total : (payload.data || []).length) || 0;
+      for (const r of (payload.data || []).slice(0, 25)) {
+        const e = cuGleifEntity(r);
+        children.push({ name: e.name, lei: e.lei, jurisdiction: e.jurisdiction, status: e.status, registration: e.registration });
+      }
+    } else {
+      childrenError = "GLEIF subsidiary records were unavailable for this request.";
+    }
+    return {
+      ...base,
+      status: "connected",
+      entity: {
+        lei: ent.lei,
+        legalName: ent.name,
+        otherNames: ent.otherNames || [],
+        jurisdiction: ent.jurisdiction,
+        status: ent.status,
+        registration: ent.registration,
+        matchScore: ent.matchScore != null ? ent.matchScore : null,
+        matchedOn: ent.matchedOn || "",
+      },
+      matchedBy,
+      parents: [ultimateParent, directParent].filter(Boolean),
+      children,
+      childrenTotal,
+      childrenError,
+      note: "GLEIF publishes parent and subsidiary control relationships (consolidation). It does not publish exact ownership percentages, so no percentage is shown or estimated.",
+    };
+  });
+}
+
+async function companyRequest(url) {
+  const view = (url.searchParams.get("view") || "search").toLowerCase();
+  if (view === "search") {
+    const q = (url.searchParams.get("q") || "").trim();
+    if (!q) return { status: "error", message: "q is required" };
+    return cuSearch(q, (url.searchParams.get("exchange") || "").trim());
+  }
+  if (view === "profile" || view === "ownership") {
+    const cik = cuCik(url.searchParams.get("cik"));
+    if (!cik) return { status: "error", message: "cik must be a numeric SEC CIK (up to 10 digits)" };
+    try {
+      return view === "profile" ? await cuProfile(cik) : await cuOwnership(cik);
+    } catch (err) {
+      const msg = String((err && err.message) || err);
+      if (/HTTP 404/.test(msg)) return { status: "not-found", view, message: "No SEC registrant was found for this CIK.", fetchedAt: new Date().toISOString() };
+      throw err;
+    }
+  }
+  if (view === "compare") {
+    const raw = (url.searchParams.get("ciks") || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (!raw.length) return { status: "error", message: "ciks is required (1 to 3 comma-separated CIKs)" };
+    if (raw.length > 3) return { status: "error", message: "compare accepts 1 to 3 CIKs" };
+    const ciks = raw.map(cuCik);
+    if (ciks.some((c) => !c)) return { status: "error", message: "ciks must be numeric SEC CIKs" };
+    if (new Set(ciks).size !== ciks.length) return { status: "error", message: "Duplicate CIK in comparison" };
+    return cuCompare(ciks);
+  }
+  return { status: "error", message: "Unknown company view" };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -3507,6 +4167,12 @@ export default {
 
       if (url.pathname === "/api/tariff") {
         const out = await tariffRequest(url, env);
+        if (out && out.status === "error") return json(out, 400);
+        return json(out);
+      }
+
+      if (url.pathname === "/api/company") {
+        const out = await companyRequest(url);
         if (out && out.status === "error") return json(out, 400);
         return json(out);
       }

@@ -70,6 +70,31 @@ so far (only the manual run on 2026-12-15). Manual dispatch works. If scheduled
 runs stay silent, trigger `workflow_dispatch` from an external cron/pinger or
 run `node sync/run.mjs --all` on any machine with Node 22 and `SYNC_TOKEN`.
 
+## Company Universe live data (2026-12-17)
+
+Company Universe (Section 8) was connected to live public sources and deployed
+to preview and production on 2026-12-17.
+
+- Read-only API: `/api/company` with views `search`, `profile`, `ownership` and
+  `compare`. Sources: SEC EDGAR (registrant list, submissions, XBRL company
+  facts, recent filings), GLEIF (LEI entity match, parent and subsidiary
+  relationships) and Yahoo Finance (share price only). All views return
+  `writes: 0`; no D1 table was created or written.
+- Production (`https://akverse.freebuff.site/`): HTTP 200; assets
+  `assets/index-C9jU1QAT.js` and `assets/index-D82f6EfT.css`.
+- Live API checks: `search=Apple` returned 2 rows (AAPL, APLE); `profile` for
+  CIK 320193 returned Apple Inc. with FY 2026 SEC XBRL figures and a Yahoo
+  price; `ownership` for CIK 320193 matched GLEIF LEI
+  `HWUPKR0MPOU8FGXBT394` with 8 direct subsidiaries; `compare` for
+  320193,789019 returned AAPL and MSFT columns; missing CIK returned
+  `status: "not-found"`. All connected responses reported `writes: 0`.
+- Live browser checks: search, profile, relationship graph, ownership tree,
+  comparison, filings and order (Company Universe before About) worked with no
+  app console errors and no horizontal page overflow at 1440, 768, 390 and 360.
+- Known limits are listed in `docs/COMPANY_UNIVERSE.md`: US-listed SEC
+  registrants only, GLEIF control links without ownership percentages, and
+  estimated market capitalisation, P/E and dividend yield.
+
 ## Rollback
 
 - Freebuff: redeploy the previous commit's `worker.js` + `dist/`.

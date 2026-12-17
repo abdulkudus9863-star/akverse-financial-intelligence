@@ -9,6 +9,160 @@ function esc(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function trunc(s: string, n: number): string {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+function cleanName(s: string): string {
+  return s.replace(/\.+$/, "");
+}
+
+function safeUrl(raw: string): string {
+  return /^https?:\/\//i.test(raw) ? raw : "";
+}
+
+/* ---------------- shared formatting ---------------- */
+function fmtMoney(v: number, currency = "USD", compact = true): string {
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: currency || "USD",
+      notation: compact ? "compact" : "standard",
+      maximumFractionDigits: 2,
+      minimumFractionDigits: compact ? 0 : 2,
+    }).format(v);
+  } catch {
+    return `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${currency || ""}`.trim();
+  }
+}
+
+function fmtNum(v: number, digits = 2): string {
+  return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function fmtQty(v: number): string {
+  try {
+    return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 }).format(v);
+  } catch {
+    return v.toLocaleString("en-US");
+  }
+}
+
+function fmtDateTime(iso: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`;
+}
+
+function labelQuery(label: string): string {
+  const m = label.match(/\(([A-Za-z0-9.\-]{1,12})\)\s*$/);
+  return m ? m[1] : label;
+}
+
+/* ---------------- types (mirror of worker.js responses) ---------------- */
+type SearchItem = { cik: string; name: string; ticker: string; exchange: string };
+type CompanyRef = { cik: string; ticker: string; name: string };
+type FlowVal = { value: number; end: string; start?: string; fy: number | null; form: string; filed: string; unit?: string; tag?: string };
+type Financials = {
+  source: string;
+  available: boolean;
+  error: string;
+  revenue: FlowVal | null;
+  netIncome: FlowVal | null;
+  epsDiluted: FlowVal | null;
+  dividendsPerShare: FlowVal | null;
+  totalAssets: FlowVal | null;
+  totalLiabilities: FlowVal | null;
+  stockholdersEquity: FlowVal | null;
+  cash: FlowVal | null;
+  shares: FlowVal | null;
+};
+type Quote = { symbol: string; price: number; currency: string; exchange: string; asOf: string };
+type Derived = { value: number; currency?: string; unit?: string; basis: string } | null;
+type Filing = { form: string; date: string; title: string; url: string; indexUrl: string };
+type Profile = {
+  status: string;
+  fetchedAt: string;
+  sources: { name: string; url: string; available?: boolean }[];
+  company: { cik: string; name: string; ticker: string; tickers: string[]; exchanges: string[] };
+  overview: {
+    legalName: string;
+    cik: string;
+    tickers: string[];
+    exchanges: string[];
+    sic: string;
+    sicDescription: string;
+    entityType: string;
+    category: string;
+    fiscalYearEnd: string;
+    stateOfIncorporation: string;
+    headquarters: { street: string; city: string; region: string; country: string; zip: string };
+    phone: string;
+    website: string;
+    investorWebsite: string;
+    formerNames: { name: string; from: string; to: string }[];
+    description: string;
+  };
+  financials: Financials & { currency: string };
+  quote: Quote | null;
+  derived: { marketCap: Derived; peRatio: Derived; dividendYield: Derived };
+  filings: Filing[];
+  notes: string[];
+  message?: string;
+};
+type Parent = {
+  lei: string;
+  name: string;
+  otherNames?: string[];
+  jurisdiction: string;
+  status: string;
+  registration?: string;
+  relation: string;
+  relationType: string;
+  since: string;
+};
+type Child = { name: string; lei: string; jurisdiction: string; status: string; registration?: string };
+type Ownership = {
+  status: string;
+  fetchedAt: string;
+  source: string;
+  sourceUrl: string;
+  company: { cik: string; name: string; ticker: string };
+  entity: { lei: string; legalName: string; otherNames: string[]; jurisdiction: string; status: string; registration: string; matchScore: number | null; matchedOn: string } | null;
+  matchedBy: string;
+  parents: Parent[];
+  children: Child[];
+  childrenTotal: number;
+  childrenError: string;
+  note?: string;
+  message?: string;
+  percentagesPublished: boolean;
+};
+type CompareColumn = {
+  cik: string;
+  status: string;
+  name: string;
+  ticker: string;
+  exchange: string;
+  headquarters?: { city: string; region: string };
+  currency?: string;
+  financials?: Financials & { currency: string };
+  quote?: Quote | null;
+  derived?: { marketCap: Derived; peRatio: Derived; dividendYield: Derived };
+  message?: string;
+};
+
+async function apiGet(path: string): Promise<Record<string, unknown>> {
+  const res = await fetch(path, { headers: { accept: "application/json" } });
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok) throw new Error((data && typeof data.message === "string" && data.message) || `Request failed (${res.status})`);
+  if (!data) throw new Error("Empty response");
+  if (data.status === "error") throw new Error(typeof data.message === "string" ? data.message : "Request failed");
+  return data;
+}
+
+/* ---------------- static markup config ---------------- */
 const TABS: { id: string; label: string; soon?: boolean }[] = [
   { id: "search", label: "COMPANY SEARCH" },
   { id: "profile", label: "PROFILE" },
@@ -16,33 +170,21 @@ const TABS: { id: string; label: string; soon?: boolean }[] = [
   { id: "ownership", label: "OWNERSHIP" },
   { id: "compare", label: "COMPARE" },
   { id: "watchlist", label: "WATCHLISTS" },
-  { id: "filings", label: "FILINGS", soon: true },
+  { id: "filings", label: "FILINGS" },
   { id: "events", label: "EVENTS", soon: true },
   { id: "ai", label: "AI RESEARCH", soon: true },
 ];
 
-const REGIONS = ["All regions", "North America", "Europe", "Asia-Pacific", "Middle East", "Africa", "Latin America"];
-const SECTORS = ["All sectors", "Technology", "Financials", "Healthcare", "Energy", "Industrials", "Consumer", "Materials", "Utilities", "Real estate", "Communication"];
-
-const COMPARE_METRICS = [
-  "Market capitalisation",
-  "Revenue",
-  "Net income",
-  "Diluted EPS",
-  "P/E ratio",
-  "Dividend yield",
-  "Employees",
-  "Headquarters",
-];
+const EXCHANGES = ["All exchanges", "NYSE", "Nasdaq", "CBOE", "OTC", "TXSE", "Other"];
 
 const CAP_TAGS: { text: string; cls: string }[] = [
-  { text: "INTERFACE READY · DATA NOT CONNECTED", cls: "amber" },
-  { text: "INTERFACE READY · DATA NOT CONNECTED", cls: "amber" },
-  { text: "ILLUSTRATIVE PREVIEW", cls: "amber" },
-  { text: "INTERFACE READY · DATA NOT CONNECTED", cls: "amber" },
+  { text: "LIVE · SEC EDGAR", cls: "green" },
+  { text: "LIVE · SEC EDGAR XBRL", cls: "green" },
+  { text: "PARTIAL · GLEIF OWNERSHIP LINKS ONLY", cls: "amber" },
+  { text: "LIVE · GLEIF", cls: "green" },
   { text: "COMING SOON", cls: "" },
-  { text: "INTERFACE READY · DATA NOT CONNECTED", cls: "amber" },
-  { text: "COMING SOON", cls: "" },
+  { text: "LIVE · SEC XBRL + YAHOO PRICE", cls: "green" },
+  { text: "LIVE · RECENT SEC FILINGS", cls: "green" },
   { text: "COMING SOON", cls: "" },
   { text: "COMING SOON", cls: "" },
   { text: "COMING SOON", cls: "" },
@@ -50,63 +192,7 @@ const CAP_TAGS: { text: string; cls: string }[] = [
   { text: "WATCHLISTS LOCAL · ALERTS COMING SOON", cls: "amber" },
 ];
 
-type GraphNode = { id: string; label: string; sub: string; x: number; y: number; layer: "ownership" | "subsidiary" | "partner" };
-const GRAPH_NODES: GraphNode[] = [
-  { id: "parent", label: "ULTIMATE PARENT", sub: "Illustrative placeholder", x: 110, y: 78, layer: "ownership" },
-  { id: "holdco", label: "HOLDING COMPANY", sub: "Illustrative placeholder", x: 350, y: 58, layer: "ownership" },
-  { id: "subject", label: "SUBJECT COMPANY", sub: "Search target", x: 400, y: 184, layer: "ownership" },
-  { id: "subA", label: "SUBSIDIARY A", sub: "Illustrative placeholder", x: 620, y: 96, layer: "subsidiary" },
-  { id: "subB", label: "SUBSIDIARY B", sub: "Illustrative placeholder", x: 640, y: 252, layer: "subsidiary" },
-  { id: "jv", label: "JOINT VENTURE", sub: "Illustrative placeholder", x: 118, y: 262, layer: "partner" },
-  { id: "partner", label: "SUPPLY PARTNER", sub: "Illustrative placeholder", x: 400, y: 312, layer: "partner" },
-];
-const GRAPH_EDGES: { a: string; b: string; layer: "ownership" | "subsidiary" | "partner" }[] = [
-  { a: "parent", b: "holdco", layer: "ownership" },
-  { a: "holdco", b: "subject", layer: "ownership" },
-  { a: "subject", b: "subA", layer: "subsidiary" },
-  { a: "subject", b: "subB", layer: "subsidiary" },
-  { a: "subject", b: "jv", layer: "partner" },
-  { a: "subject", b: "partner", layer: "partner" },
-];
-
-function graphMarkup(): string {
-  const byId = new Map(GRAPH_NODES.map((n) => [n.id, n]));
-  const edges = GRAPH_EDGES.map((e) => {
-    const a = byId.get(e.a);
-    const b = byId.get(e.b);
-    if (!a || !b) return "";
-    return `<line class="cu-edge" data-cu-edge="${e.layer}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" />`;
-  }).join("");
-  const nodes = GRAPH_NODES.map(
-    (n) => `
-      <g class="cu-node${n.id === "subject" ? " is-subject" : ""}" data-cu-node="${n.id}" data-cu-node-layer="${n.layer}" tabindex="0" role="button" aria-label="${esc(n.label)} illustrative node">
-        <circle cx="${n.x}" cy="${n.y}" r="${n.id === "subject" ? 26 : 20}" />
-        <circle class="cu-node-ring" cx="${n.x}" cy="${n.y}" r="${n.id === "subject" ? 34 : 27}" />
-        <text x="${n.x}" y="${n.y + (n.id === "subject" ? 46 : 38)}" text-anchor="middle">${esc(n.label)}</text>
-      </g>`,
-  ).join("");
-  return `<svg class="cu-graph" data-cu-graph viewBox="0 0 760 360" role="img" aria-label="Illustrative corporate relationship graph. Placeholder nodes only, not real company data.">${edges}${nodes}</svg>`;
-}
-
-function profileBlocks(): string {
-  return [
-    ["Overview", ["Business description", "Ticker and exchange", "Country and headquarters", "Sector and industry"]],
-    ["Financials", ["Revenue and net income", "Margins and EPS", "Balance sheet", "Valuation multiples"]],
-    ["Leadership", ["Board and executives", "Ownership stakes", "Compensation", "Governance notes"]],
-    ["Filings", ["Annual reports", "Quarterly filings", "Regulatory disclosures", "Source citations"]],
-    ["Events", ["Results", "Deals and mergers", "Leadership changes", "Dividends"]],
-  ]
-    .map(
-      ([title, fields]) => `
-      <div class="cu-block">
-        <div class="cu-block-head"><b>${esc(title as string)}</b><span class="tag amber">COMING SOON</span></div>
-        <ul>${(fields as string[]).map((f) => `<li><span>${esc(f)}</span><i>—</i></li>`).join("")}</ul>
-      </div>`,
-    )
-    .join("");
-}
-
-const STORE_COMPARE = "akverse-universe-compare-v1";
+const STORE_COMPARE = "akverse-universe-compare-v2";
 const STORE_WATCH = "akverse-universe-watchlists-v1";
 
 type WatchList = { id: string; name: string; items: string[] };
@@ -128,6 +214,7 @@ function saveStore(key: string, value: unknown): void {
   }
 }
 
+/* ---------------- section markup ---------------- */
 export function companyUniverseMarkup(): string {
   return `
   <section class="section" id="company-universe" data-idx="8" aria-labelledby="company-universe-title">
@@ -141,14 +228,14 @@ export function companyUniverseMarkup(): string {
           </div>
           <div class="cu-status">
             <span class="label">Workspace status</span>
-            <span class="tag green">WORKSPACE PREVIEW</span>
-            <span class="tag amber">DATA SOURCE NOT CONNECTED</span>
+            <span class="tag green">LIVE DATA</span>
+            <span class="tag">SEC EDGAR · GLEIF · YAHOO</span>
           </div>
         </div>
 
         <div class="cu-notice" role="note">
           <i aria-hidden="true"></i>
-          <span><b>NO COMPANY RECORDS ARE DISPLAYED YET.</b> Search, profile, relationship, ownership and comparison tools are ready for a data source. Watchlists and comparison labels are stored on this device only. Every feature that needs connected data is marked.</span>
+          <span><b>REAL COMPANY RECORDS FROM PUBLIC SOURCES.</b> Search, profiles, filings and comparison use SEC EDGAR data for US-listed companies. Ownership and subsidiary links come from GLEIF (control relationships, no percentages). Prices come from Yahoo Finance. Values are for research only, not investment advice.</span>
         </div>
 
         <div class="cu-workspace">
@@ -159,29 +246,40 @@ export function companyUniverseMarkup(): string {
             ).join("")}
           </div>
 
+          <div class="cu-selected" data-cu-selected hidden>
+            <span class="label">SELECTED COMPANY</span>
+            <b data-cu-selected-name></b>
+            <button class="btn small" type="button" data-cu-go-search>CHANGE COMPANY</button>
+          </div>
+
           <!-- SEARCH -->
           <div class="cu-pane" data-cu-pane="search" role="tabpanel">
+            <div class="cu-pane-head">
+              <div>
+                <div class="label">Global company discovery · SEC EDGAR</div>
+                <h3>Company search</h3>
+                <p class="cu-hint">Search US-listed SEC registrants by company name or ticker. Select a result to open its profile, ownership tree or comparison.</p>
+              </div>
+              <span class="tag green">LIVE · SEC EDGAR</span>
+            </div>
             <form class="cu-search" data-cu-search-form novalidate>
-              <label class="cu-field cu-field-grow"><span>COMPANY NAME, TICKER OR IDENTIFIER</span>
-                <input type="search" data-cu-query placeholder="For example, a company name or ticker" autocomplete="off" />
+              <label class="cu-field cu-field-grow"><span>COMPANY NAME OR TICKER</span>
+                <input type="search" data-cu-query placeholder="For example, Apple or AAPL" autocomplete="off" maxlength="80" />
               </label>
-              <label class="cu-field"><span>REGION</span>
-                <select data-cu-region>${REGIONS.map((r) => `<option>${esc(r)}</option>`).join("")}</select>
-              </label>
-              <label class="cu-field"><span>SECTOR</span>
-                <select data-cu-sector>${SECTORS.map((s) => `<option>${esc(s)}</option>`).join("")}</select>
+              <label class="cu-field"><span>EXCHANGE</span>
+                <select data-cu-exchange>${EXCHANGES.map((r) => `<option>${esc(r)}</option>`).join("")}</select>
               </label>
               <button class="btn small primary cu-search-btn" type="submit">SEARCH</button>
             </form>
             <div class="cu-result" data-cu-search-result aria-live="polite">
               <div class="cu-empty">
-                <b>SEARCH READY · DATA NOT CONNECTED</b>
-                <p>Type a company name or ticker and run a search. The workspace will accept the query, but it cannot return company records until a licensed company data source is connected.</p>
+                <b>SEARCH COMPANY RECORDS · SEC EDGAR</b>
+                <p>Type a company name or ticker and run a search. Results come from the SEC EDGAR list of US-listed registrants, cached for 24 hours.</p>
               </div>
             </div>
             <div class="cu-plan">
-              <div><span class="label">Planned result fields</span><p>Company name · Ticker · Exchange · Country · Sector · Market capitalisation</p></div>
-              <div><span class="label">Planned sources</span><p>SEC EDGAR · Companies House · Exchange filings · Annual reports</p></div>
+              <div><span class="label">Result fields</span><p>Company name · Ticker · Exchange · SEC CIK. Profile adds headquarters, sector, financials and filings.</p></div>
+              <div><span class="label">Connected sources</span><p>SEC EDGAR (search, profiles, filings, XBRL financials) · GLEIF (ownership and subsidiaries) · Yahoo Finance (share price).</p></div>
             </div>
           </div>
 
@@ -189,24 +287,26 @@ export function companyUniverseMarkup(): string {
           <div class="cu-pane" data-cu-pane="profile" role="tabpanel" hidden>
             <div class="cu-pane-head">
               <div>
-                <div class="label">Company profile</div>
+                <div class="label">Company profile · SEC EDGAR</div>
                 <h3 data-cu-profile-name>NO COMPANY SELECTED</h3>
-                <p class="cu-hint" data-cu-profile-note>Select a company label from search, comparison or watchlists to preview the profile layout. Profile data is not available until a company data source is connected.</p>
+                <p class="cu-hint" data-cu-profile-note>Search for a company and select a result to load its profile from SEC EDGAR.</p>
               </div>
-              <span class="tag amber">DATA NOT CONNECTED</span>
+              <span class="tag" data-cu-profile-tag>LIVE · SEC EDGAR</span>
             </div>
-            <div class="cu-profile-grid">${profileBlocks()}</div>
+            <div class="cu-profile-grid" data-cu-profile-body>
+              <div class="cu-empty"><b>CHOOSE A COMPANY</b><p>Open Company Search and select a company. Its profile, financials, filings and latest price will load here.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>
+            </div>
           </div>
 
           <!-- RELATIONSHIPS -->
           <div class="cu-pane" data-cu-pane="relationships" role="tabpanel" hidden>
             <div class="cu-pane-head">
               <div>
-                <div class="label">Corporate relationship graph</div>
-                <h3>Relationship map · interface preview</h3>
-                <p class="cu-hint">This graph shows the interaction pattern only. Nodes and links are illustrative placeholders, not real companies or ownership ties. Relationship data is not connected yet.</p>
+                <div class="label">Corporate relationship graph · GLEIF</div>
+                <h3>Relationship map</h3>
+                <p class="cu-hint" data-cu-graph-hint>Select a company to draw its parent and subsidiary control links from GLEIF. Supply and partnership links are not in this source.</p>
               </div>
-              <span class="tag amber">ILLUSTRATIVE · NOT REAL DATA</span>
+              <span class="tag" data-cu-graph-tag>SELECT A COMPANY</span>
             </div>
             <div class="cu-graph-tools" role="group" aria-label="Relationship layers">
               <button class="chip" type="button" data-cu-layer="all" aria-pressed="true">ALL LAYERS</button>
@@ -214,56 +314,56 @@ export function companyUniverseMarkup(): string {
               <button class="chip" type="button" data-cu-layer="subsidiary" aria-pressed="false">SUBSIDIARIES</button>
               <button class="chip" type="button" data-cu-layer="partner" aria-pressed="false">PARTNERSHIPS</button>
             </div>
-            <div class="cu-graph-wrap">${graphMarkup()}</div>
-            <div class="cu-node-info" data-cu-node-info aria-live="polite"><span class="label">Selected node</span><p>Click or focus a node to inspect it. Node details appear when relationship data is connected.</p></div>
+            <div class="cu-graph-wrap" data-cu-graph-wrap>
+              <div class="cu-empty"><b>NO COMPANY SELECTED</b><p>Open Company Search and select a company to view its GLEIF ownership and subsidiary links.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>
+            </div>
+            <div class="cu-node-info" data-cu-node-info aria-live="polite"><span class="label">Selected node</span><p>Click or focus a node to inspect its GLEIF record.</p></div>
           </div>
 
           <!-- OWNERSHIP -->
           <div class="cu-pane" data-cu-pane="ownership" role="tabpanel" hidden>
             <div class="cu-pane-head">
               <div>
-                <div class="label">Ownership and subsidiary explorer</div>
-                <h3>Ownership tree · interface preview</h3>
-                <p class="cu-hint">Rows below are structural placeholders. Ownership percentages and subsidiary records are not connected yet.</p>
+                <div class="label">Ownership and subsidiary explorer · GLEIF</div>
+                <h3 data-cu-own-title>Ownership tree</h3>
+                <p class="cu-hint" data-cu-own-hint>Select a company to load its ultimate parent, direct parent and direct subsidiaries from GLEIF. GLEIF publishes control relationships, not exact ownership percentages.</p>
               </div>
-              <span class="tag amber">COMING SOON · DATA NOT CONNECTED</span>
+              <span class="tag" data-cu-own-tag>SELECT A COMPANY</span>
             </div>
+            <p class="cu-hint" data-cu-own-match></p>
             <div class="cu-own-controls">
-              <label class="cu-range"><span>MINIMUM OWNERSHIP THRESHOLD</span>
-                <input type="range" data-cu-own-range min="0" max="100" step="5" value="0" aria-label="Minimum ownership threshold" />
-                <output data-cu-own-out>≥ 0%</output>
-              </label>
               <label class="cu-field"><span>DISPLAY DEPTH</span>
-                <select data-cu-depth><option value="2">2 levels</option><option value="3" selected>3 levels</option><option value="4">4 levels</option></select>
+                <select data-cu-depth>
+                  <option value="1">1 level</option>
+                  <option value="2">2 levels</option>
+                  <option value="3">3 levels</option>
+                  <option value="4" selected>4 levels (full tree)</option>
+                </select>
               </label>
             </div>
             <div class="cu-tree" data-cu-tree>
-              <div class="cu-tree-row" data-level="1"><span class="cu-tree-l1">ULTIMATE PARENT</span><i>—% owned</i><span class="tag">PLACEHOLDER</span></div>
-              <div class="cu-tree-row" data-level="2"><span class="cu-tree-l2">INTERMEDIATE HOLDING</span><i>—% owned</i><span class="tag">PLACEHOLDER</span></div>
-              <div class="cu-tree-row" data-level="3"><span class="cu-tree-l3">OPERATING SUBSIDIARY A</span><i>—% owned</i><span class="tag">PLACEHOLDER</span></div>
-              <div class="cu-tree-row" data-level="3"><span class="cu-tree-l3">OPERATING SUBSIDIARY B</span><i>—% owned</i><span class="tag">PLACEHOLDER</span></div>
-              <div class="cu-tree-row" data-level="4"><span class="cu-tree-l4">REGIONAL UNIT</span><i>—% owned</i><span class="tag">PLACEHOLDER</span></div>
+              <div class="cu-empty"><b>NO COMPANY SELECTED</b><p>Open Company Search and select a company to view its ownership and subsidiary records.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>
             </div>
-            <p class="cu-hint" data-cu-own-note>Ownership records are not invented. Filters are ready for a connected ownership data source.</p>
+            <p class="cu-hint" data-cu-own-note>Ownership percentages are not published by GLEIF, so no percentage threshold is applied and no percentage is estimated.</p>
           </div>
 
           <!-- COMPARE -->
           <div class="cu-pane" data-cu-pane="compare" role="tabpanel" hidden>
             <div class="cu-pane-head">
               <div>
-                <div class="label">Financial intelligence and comparison</div>
-                <h3>Company comparison · interface preview</h3>
-                <p class="cu-hint">Add up to three company labels. Every financial value stays blank until a financial data source is connected.</p>
+                <div class="label">Financial intelligence and comparison · SEC XBRL</div>
+                <h3>Company comparison</h3>
+                <p class="cu-hint">Add up to three companies by name or ticker. Each column shows the latest annual figures from SEC XBRL filings and the latest price from Yahoo Finance.</p>
               </div>
-              <span class="tag amber">DATA NOT CONNECTED</span>
+              <span class="tag green">LIVE · SEC + YAHOO</span>
             </div>
             <form class="cu-inline-form" data-cu-compare-form novalidate>
-              <input type="text" data-cu-compare-input placeholder="Add company name or ticker label" aria-label="Company name or ticker label" maxlength="60" />
+              <input type="text" data-cu-compare-input placeholder="Add company name or ticker, for example MSFT" aria-label="Company name or ticker" maxlength="60" />
               <button class="btn small primary" type="submit">ADD TO COMPARE</button>
             </form>
             <p class="cu-msg" data-cu-compare-msg aria-live="polite"></p>
             <div data-cu-compare></div>
-            <p class="cu-hint">Company labels and comparison slots are stored on this device only. All values stay blank until data is connected.</p>
+            <p class="cu-hint" data-cu-compare-foot>Add up to three companies. Values stay on this device as tickers only; financial data is fetched live from the read-only company API.</p>
           </div>
 
           <!-- WATCHLISTS -->
@@ -272,7 +372,7 @@ export function companyUniverseMarkup(): string {
               <div>
                 <div class="label">Company watchlists and alerts</div>
                 <h3>Private watchlists · local to this device</h3>
-                <p class="cu-hint">Create lists and add company name or ticker labels. Lists are saved in this browser only and are not uploaded.</p>
+                <p class="cu-hint">Create lists and add companies from search. Lists are saved in this browser only and are not uploaded.</p>
               </div>
               <span class="tag green">LOCAL · THIS DEVICE</span>
             </div>
@@ -284,7 +384,7 @@ export function companyUniverseMarkup(): string {
             <div data-cu-watchlists></div>
             <div class="cu-alert-box">
               <span class="tag amber">ALERTS · COMING SOON</span>
-              <p>Price, filing and event alerts need connected market and filing data plus a notification service. No alerts are sent and no notification is scheduled.</p>
+              <p>Price, filing and event alerts need a notification service. No alerts are sent and no notification is scheduled.</p>
             </div>
           </div>
 
@@ -292,16 +392,14 @@ export function companyUniverseMarkup(): string {
           <div class="cu-pane" data-cu-pane="filings" role="tabpanel" hidden>
             <div class="cu-pane-head">
               <div>
-                <div class="label">Document and filing intelligence</div>
-                <h3>Filings search · coming soon</h3>
-                <p class="cu-hint">Annual reports, quarterly filings and official disclosures will be searchable with source dates and direct links.</p>
+                <div class="label">Document and filing intelligence · SEC EDGAR</div>
+                <h3>Recent SEC filings</h3>
+                <p class="cu-hint">The latest annual, quarterly and current reports for the selected company, with direct links to SEC EDGAR. Full-text search of older filings is not connected yet.</p>
               </div>
-              <span class="tag amber">COMING SOON · NOT CONNECTED</span>
+              <span class="tag green">LIVE · RECENT FILINGS</span>
             </div>
-            <div class="cu-soon-grid">
-              <div><b>Planned searches</b><p>Annual report, quarterly filing, prospectus, regulatory notice, shareholder circular.</p></div>
-              <div><b>Planned sources</b><p>SEC EDGAR, Companies House, exchange disclosure files and company investor pages.</p></div>
-              <div><b>Source honesty</b><p>Each document will show its source, filing date and original link. No document text is generated or invented.</p></div>
+            <div data-cu-filings-body>
+              <div class="cu-empty"><b>NO COMPANY SELECTED</b><p>Open Company Search and select a company to list its recent SEC filings.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>
             </div>
           </div>
 
@@ -361,6 +459,7 @@ export function companyUniverseMarkup(): string {
   </section>`;
 }
 
+/* ---------------- mount ---------------- */
 export function mountCompanyUniverse(root: ParentNode): void {
   const section = root.querySelector<HTMLElement>("#company-universe");
   if (!section) return;
@@ -376,50 +475,762 @@ export function mountCompanyUniverse(root: ParentNode): void {
       p.hidden = p.dataset.cuPane !== name;
     });
   };
-  tabs.forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.cuTab ?? "search")));
 
-  /* ---------------- profile ---------------- */
-  const profileName = $<HTMLElement>("[data-cu-profile-name]");
-  const profileNote = $<HTMLElement>("[data-cu-profile-note]");
-  const setProfile = (label: string) => {
-    profileName.textContent = label.toUpperCase();
-    profileNote.textContent = `Profile preview for “${label}”. Layout preview only: business, financial, leadership, filing and event fields stay empty until a company data source is connected.`;
+  /* ---------------- persistent state ---------------- */
+  const loadStoredCompare = (): CompanyRef[] => {
+    const stored = loadStore<unknown>(STORE_COMPARE, []);
+    if (!Array.isArray(stored)) return [];
+    return stored
+      .filter(
+        (x): x is CompanyRef =>
+          Boolean(x) &&
+          typeof x === "object" &&
+          typeof (x as CompanyRef).cik === "string" &&
+          typeof (x as CompanyRef).ticker === "string" &&
+          typeof (x as CompanyRef).name === "string",
+      )
+      .slice(0, 3)
+      .map((x) => ({ cik: x.cik, ticker: x.ticker, name: x.name }));
   };
-
-  /* ---------------- compare and watchlists storage ---------------- */
-  const storedCompare = loadStore<unknown>(STORE_COMPARE, []);
-  let compare: string[] = Array.isArray(storedCompare) ? storedCompare.filter((x): x is string => typeof x === "string").slice(0, 3) : [];
   const storedWatch = loadStore<unknown>(STORE_WATCH, []);
   let watchlists: WatchList[] = Array.isArray(storedWatch)
     ? storedWatch
-        .filter((w): w is WatchList => Boolean(w) && typeof w === "object" && typeof (w as WatchList).id === "string" && typeof (w as WatchList).name === "string" && Array.isArray((w as WatchList).items))
-        .map((w) => ({ id: w.id, name: w.name, items: w.items.filter((x) => typeof x === "string") }))
+        .filter(
+          (w): w is WatchList =>
+            Boolean(w) &&
+            typeof w === "object" &&
+            typeof (w as WatchList).id === "string" &&
+            typeof (w as WatchList).name === "string" &&
+            Array.isArray((w as WatchList).items),
+        )
+        .map((w) => ({ id: w.id, name: w.name, items: w.items.filter((x): x is string => typeof x === "string") }))
     : [];
 
-  /* ---------------- compare ---------------- */
+  let selected: CompanyRef | null = null;
+  let profileData: Profile | null = null;
+  let profileError = "";
+  let profileLoading = false;
+  let profileSeq = 0;
+  let ownershipData: Ownership | null = null;
+  let ownershipError = "";
+  let ownershipLoading = false;
+  let ownershipSeq = 0;
+  let graphLayer = "all";
+  let graphInfo = new Map<string, { title: string; body: string }>();
+  let graphSummary = "";
+  let searchItems = new Map<string, SearchItem>();
+
+  /* ---------------- elements ---------------- */
+  const selectedBar = $<HTMLElement>("[data-cu-selected]");
+  const selectedName = $<HTMLElement>("[data-cu-selected-name]");
+  const profileName = $<HTMLElement>("[data-cu-profile-name]");
+  const profileNote = $<HTMLElement>("[data-cu-profile-note]");
+  const profileTag = $<HTMLElement>("[data-cu-profile-tag]");
+  const profileBody = $<HTMLElement>("[data-cu-profile-body]");
+  const graphHint = $<HTMLElement>("[data-cu-graph-hint]");
+  const graphTag = $<HTMLElement>("[data-cu-graph-tag]");
+  const graphWrap = $<HTMLElement>("[data-cu-graph-wrap]");
+  const nodeInfo = $<HTMLElement>("[data-cu-node-info]");
+  const ownTitle = $<HTMLElement>("[data-cu-own-title]");
+  const ownHint = $<HTMLElement>("[data-cu-own-hint]");
+  const ownTag = $<HTMLElement>("[data-cu-own-tag]");
+  const ownMatch = $<HTMLElement>("[data-cu-own-match]");
+  const ownNote = $<HTMLElement>("[data-cu-own-note]");
+  const treeHost = $<HTMLElement>("[data-cu-tree]");
+  const depthSelect = $<HTMLSelectElement>("[data-cu-depth]");
+  const filingsBody = $<HTMLElement>("[data-cu-filings-body]");
   const compareHost = $<HTMLElement>("[data-cu-compare]");
   const compareMsg = $<HTMLElement>("[data-cu-compare-msg]");
   const compareInput = $<HTMLInputElement>("[data-cu-compare-input]");
+  const compareFoot = $<HTMLElement>("[data-cu-compare-foot]");
+  const watchHost = $<HTMLElement>("[data-cu-watchlists]");
+  const watchMsg = $<HTMLElement>("[data-cu-wl-msg]");
+  const watchForm = $<HTMLFormElement>("[data-cu-wl-form]");
+  const watchInput = $<HTMLInputElement>("[data-cu-wl-input]");
+  const searchForm = $<HTMLFormElement>("[data-cu-search-form]");
+  const queryInput = $<HTMLInputElement>("[data-cu-query]");
+  const exchangeSelect = $<HTMLSelectElement>("[data-cu-exchange]");
+  const searchResult = $<HTMLElement>("[data-cu-search-result]");
+
+  const searchPrompt = (): string =>
+    `<div class="cu-empty"><b>NO COMPANY SELECTED</b><p>Open Company Search and select a company to load live records from SEC EDGAR and GLEIF.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>`;
+
+  const renderSelectedBar = () => {
+    if (!selected) {
+      selectedBar.hidden = true;
+      selectedName.textContent = "";
+      return;
+    }
+    selectedBar.hidden = false;
+    selectedName.textContent = `${selected.name}${selected.ticker ? ` · ${selected.ticker}` : ""} · CIK ${selected.cik}`;
+  };
+
+  /* ---------------- profile ---------------- */
+  const renderProfile = () => {
+    if (!selected) {
+      profileName.textContent = "NO COMPANY SELECTED";
+      profileNote.textContent = "Search for a company and select a result to load its profile from SEC EDGAR.";
+      profileTag.className = "tag";
+      profileTag.textContent = "LIVE · SEC EDGAR";
+      profileBody.innerHTML = searchPrompt();
+      return;
+    }
+    if (profileLoading && !profileData) {
+      profileName.textContent = selected.name.toUpperCase();
+      profileNote.textContent = `Fetching SEC EDGAR profile, XBRL financials and latest price for ${selected.name}…`;
+      profileTag.className = "tag amber";
+      profileTag.textContent = "LOADING · SEC EDGAR";
+      profileBody.innerHTML = `<div class="cu-empty"><b>LOADING PROFILE…</b><p>Reading SEC submissions, XBRL company facts and the latest share price for ${esc(selected.name)} (CIK ${esc(selected.cik)}).</p></div>`;
+      return;
+    }
+    if (profileError || !profileData || profileData.status === "not-found") {
+      const msg = profileError || (profileData && profileData.message) || "Company profile is unavailable.";
+      profileName.textContent = selected.name.toUpperCase();
+      profileNote.textContent = `Profile request for CIK ${selected.cik}.`;
+      profileTag.className = "tag amber";
+      profileTag.textContent = "UNAVAILABLE";
+      profileBody.innerHTML = `<div class="cu-empty"><b>PROFILE UNAVAILABLE</b><p>${esc(msg)}</p><div class="cu-actions"><button class="btn small" type="button" data-cu-retry-profile>TRY AGAIN</button><button class="btn small" type="button" data-cu-go-search>CHANGE COMPANY</button></div></div>`;
+      return;
+    }
+    const p = profileData;
+    const o = p.overview;
+    const f = p.financials;
+    const d = p.derived;
+    profileName.textContent = p.company.name.toUpperCase();
+    const ex = p.company.exchanges.join(", ") || "Exchange not listed";
+    profileNote.textContent = `${p.company.tickers.join(", ") || "No ticker"} · ${ex} · CIK ${p.company.cik} · loaded ${fmtDateTime(p.fetchedAt)} from SEC EDGAR${p.quote ? " and Yahoo Finance" : ""}.`;
+    profileTag.className = "tag green";
+    profileTag.textContent = "LIVE · SEC EDGAR";
+
+    const block = (title: string, tag: string, tagCls: string, inner: string) =>
+      `<div class="cu-block"><div class="cu-block-head"><b>${esc(title)}</b><span class="tag ${tagCls}">${esc(tag)}</span></div>${inner}</div>`;
+    const list = (items: [string, string][]) =>
+      `<ul>${items.map(([k, v]) => `<li><span>${esc(k)}</span><i>${v}</i></li>`).join("")}</ul>`;
+
+    const hq = [
+      o.headquarters.street,
+      o.headquarters.city,
+      o.headquarters.region,
+      o.headquarters.zip,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const site = safeUrl(o.website) || safeUrl(o.investorWebsite);
+    const former = o.formerNames.length ? o.formerNames.map((n) => `${n.name} (${n.from} → ${n.to})`).join("; ") : "—";
+    const fyEnd = o.fiscalYearEnd && o.fiscalYearEnd.length === 4 ? `${o.fiscalYearEnd.slice(0, 2)}-${o.fiscalYearEnd.slice(2)}` : o.fiscalYearEnd || "—";
+    const overviewItems: [string, string][] = [
+      ["Ticker & exchange", esc(`${p.company.tickers.join(", ") || "—"} · ${ex}`)],
+      ["CIK", esc(p.company.cik)],
+      ["Headquarters", esc(hq || "Not published in SEC data")],
+      ["Sector (SEC SIC)", esc(o.sicDescription ? `${o.sicDescription} (${o.sic})` : "Not published")],
+      ["Fiscal year end", esc(fyEnd)],
+      ["Incorporated in", esc(o.stateOfIncorporation || "Not published")],
+      ["Filer category", esc(o.category || o.entityType || "Not published")],
+      ["Phone", esc(o.phone || "Not published")],
+    ];
+    if (site) overviewItems.push(["Website", `<a class="cu-link" href="${esc(site)}" target="_blank" rel="noopener noreferrer">${esc(site.replace(/^https?:\/\//, "").slice(0, 34))}</a>`]);
+    if (o.formerNames.length) overviewItems.push(["Former names", esc(former)]);
+
+    const finTag = f.available ? "LIVE · SEC XBRL" : "NOT REPORTED";
+    let finList: string;
+    if (f.available) {
+      const yearOf = (v: FlowVal | null) => (v ? `FY ${v.fy ?? v.end.slice(0, 4)}` : "");
+      const money = (label: string, v: FlowVal | null) =>
+        [v ? `${label} (${yearOf(v)})` : label, v ? esc(fmtMoney(v.value, f.currency)) : "Not reported"] as [string, string];
+      const perShare = (label: string, v: FlowVal | null) =>
+        [v ? `${label} (${yearOf(v)})` : label, v ? esc(fmtNum(v.value, 2)) : "Not reported"] as [string, string];
+      finList = list([
+        money("Revenue", f.revenue),
+        money("Net income", f.netIncome),
+        perShare("Diluted EPS", f.epsDiluted),
+        perShare("Dividends per share", f.dividendsPerShare),
+        money("Total assets", f.totalAssets),
+        money("Total liabilities", f.totalLiabilities),
+        money("Shareholders' equity", f.stockholdersEquity),
+        money("Cash & equivalents", f.cash),
+      ]);
+    } else {
+      finList = `<div class="cu-empty cu-inline-empty"><b>FINANCIAL FACTS UNAVAILABLE</b><p>${esc(f.error || "No annual XBRL facts were returned for this registrant.")}</p></div>`;
+    }
+
+    const marketTag = p.quote ? "LIVE · YAHOO PRICE" : "PRICE UNAVAILABLE";
+    const marketList = list([
+      ["Share price", p.quote ? esc(`${fmtMoney(p.quote.price, p.quote.currency, false)} · ${fmtDateTime(p.quote.asOf)}`) : "Unavailable"],
+      ["Market capitalisation (estimate)", d.marketCap ? esc(fmtMoney(d.marketCap.value, d.marketCap.currency || f.currency)) : "—"],
+      ["P/E ratio (annual EPS)", d.peRatio ? esc(fmtNum(d.peRatio.value, 1)) : "—"],
+      ["Dividend yield", d.dividendYield ? esc(`${fmtNum(d.dividendYield.value, 2)}%`) : "—"],
+      ["Shares outstanding", f.shares ? esc(fmtQty(f.shares.value)) : "—"],
+    ]);
+
+    const filingItems = p.filings.slice(0, 8);
+    const filingList = filingItems.length
+      ? `<ul>${filingItems
+          .map(
+            (fl) =>
+              `<li><span><a class="cu-link" href="${esc(safeUrl(fl.url))}" target="_blank" rel="noopener noreferrer">${esc(fl.form)} · ${esc(fl.date)}</a></span><i>↗</i></li>`,
+          )
+          .join("")}</ul>`
+      : `<div class="cu-empty cu-inline-empty"><b>NO RECENT FILINGS LISTED</b><p>SEC EDGAR returned no recent annual, quarterly or current reports for this company.</p></div>`;
+
+    const sourceItems = p.sources.map(
+      (s) =>
+        `<li><span><a class="cu-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>${s.available === false ? " (unavailable in this request)" : ""}</span><i>↗</i></li>`,
+    );
+    const noteList = `<ul>${p.notes.map((n) => `<li><span>${esc(n)}</span></li>`).join("")}${sourceItems.join("")}</ul>`;
+
+    profileBody.innerHTML = [
+      block("Overview", "LIVE · SEC EDGAR", "green", list(overviewItems)),
+      block("Financials · latest annual", finTag, f.available ? "green" : "amber", finList),
+      block("Market snapshot", marketTag, p.quote ? "green" : "amber", marketList),
+      block("Recent filings", "LIVE · SEC EDGAR", "green", filingList),
+      block("Sources and notes", "SOURCES", "", noteList),
+    ].join("");
+  };
+
+  const loadProfile = async () => {
+    if (!selected || profileLoading || profileData) return;
+    const seq = ++profileSeq;
+    profileLoading = true;
+    renderProfile();
+    try {
+      const data = (await apiGet(`/api/company?view=profile&cik=${encodeURIComponent(selected.cik)}`)) as unknown as Profile;
+      if (seq !== profileSeq) return;
+      if (data.status === "not-found") {
+        profileData = null;
+        profileError = data.message || "No SEC registrant was found for this CIK.";
+      } else {
+        profileData = data;
+        profileError = "";
+        if (selected && data.company) {
+          selected = { cik: data.company.cik || selected.cik, ticker: data.company.ticker || selected.ticker, name: data.company.name || selected.name };
+          renderSelectedBar();
+        }
+      }
+    } catch (err) {
+      if (seq !== profileSeq) return;
+      profileError = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (seq === profileSeq) {
+        profileLoading = false;
+        renderProfile();
+        renderFilings();
+      }
+    }
+  };
+
+  const renderFilings = () => {
+    if (!selected) {
+      filingsBody.innerHTML = searchPrompt();
+      return;
+    }
+    if (profileLoading && !profileData) {
+      filingsBody.innerHTML = `<div class="cu-empty"><b>LOADING FILINGS…</b><p>Reading the latest SEC EDGAR filings for ${esc(selected.name)}.</p></div>`;
+      return;
+    }
+    if (profileError || !profileData || profileData.status === "not-found") {
+      const msg = profileError || (profileData && profileData.message) || "Recent filings are unavailable.";
+      filingsBody.innerHTML = `<div class="cu-empty"><b>FILINGS UNAVAILABLE</b><p>${esc(msg)}</p><div class="cu-actions"><button class="btn small" type="button" data-cu-retry-profile>TRY AGAIN</button></div></div>`;
+      return;
+    }
+    const p = profileData;
+    if (!p.filings.length) {
+      filingsBody.innerHTML = `<div class="cu-empty"><b>NO RECENT FILINGS LISTED</b><p>SEC EDGAR returned no recent annual, quarterly or current reports for ${esc(p.company.name)}.</p></div>`;
+      return;
+    }
+    filingsBody.innerHTML = `
+      <div class="cu-table-wrap">
+        <table class="cu-table cu-table-filings">
+          <thead><tr><th scope="col">FORM</th><th scope="col">FILED</th><th scope="col">DESCRIPTION</th><th scope="col">SOURCE</th></tr></thead>
+          <tbody>${p.filings
+            .map(
+              (fl) => `<tr>
+                <td><span class="cu-filing-form">${esc(fl.form)}</span></td>
+                <td>${esc(fl.date)}</td>
+                <td>${esc(fl.title || fl.form)}</td>
+                <td><a class="cu-link" href="${esc(safeUrl(fl.url))}" target="_blank" rel="noopener noreferrer">Open filing ↗</a> · <a class="cu-link" href="${esc(safeUrl(fl.indexUrl))}" target="_blank" rel="noopener noreferrer">Index</a></td>
+              </tr>`,
+            )
+            .join("")}</tbody>
+        </table>
+      </div>
+      <p class="cu-hint cu-filings-note">${p.filings.length} most recent filings from SEC EDGAR for ${esc(p.company.name)} (CIK ${esc(p.company.cik)}). Links open sec.gov in a new tab.</p>`;
+  };
+
+  /* ---------------- ownership (GLEIF) ---------------- */
+  type TreeRow = { level: number; label: string; right: string; tag: string; cls: string };
+
+  const ownershipRows = (data: Ownership): TreeRow[] => {
+    const rows: TreeRow[] = [];
+    const ult = data.parents.find((x) => x.relation === "Ultimate parent");
+    const dir = data.parents.find((x) => x.relation === "Direct parent");
+    const same = Boolean(ult && dir && ult.lei === dir.lei);
+    // Levels are packed from the top, so a company with no parent still shows
+    // its own row at level 1 and its subsidiaries directly below at level 2.
+    let level = 1;
+    const push = (row: Omit<TreeRow, "level" | "cls">) => {
+      rows.push({ ...row, level, cls: `cu-tree-l${Math.min(level, 4)}` });
+    };
+    if (ult) {
+      push({
+        label: ult.name,
+        right: `LEI ${ult.lei} · ${ult.jurisdiction || "—"}${ult.since ? ` · since ${ult.since}` : ""}`,
+        tag: same ? "ULTIMATE & DIRECT PARENT" : "ULTIMATE PARENT",
+      });
+      level++;
+    }
+    if (dir && !same) {
+      push({
+        label: dir.name,
+        right: `LEI ${dir.lei} · ${dir.jurisdiction || "—"}${dir.since ? ` · since ${dir.since}` : ""}`,
+        tag: "DIRECT PARENT",
+      });
+      level++;
+    }
+    if (data.entity) {
+      push({
+        label: data.company.name,
+        right: `LEI ${data.entity.lei} · ${data.entity.jurisdiction || "—"}`,
+        tag: "SELECTED COMPANY",
+      });
+      level++;
+    }
+    for (const c of data.children) {
+      push({
+        label: c.name,
+        right: `LEI ${c.lei} · ${c.jurisdiction || "—"}`,
+        tag: "SUBSIDIARY",
+      });
+    }
+    return rows;
+  };
+
+  const applyDepth = () => {
+    const depth = Number(depthSelect.value);
+    $$<HTMLElement>("[data-cu-tree] [data-level]").forEach((r) => {
+      r.hidden = Number(r.dataset.level) > depth;
+    });
+  };
+
+  const renderOwnership = () => {
+    if (!selected) {
+      ownTitle.textContent = "Ownership tree";
+      ownHint.textContent = "Select a company to load its ultimate parent, direct parent and direct subsidiaries from GLEIF. GLEIF publishes control relationships, not exact ownership percentages.";
+      ownTag.className = "tag";
+      ownTag.textContent = "SELECT A COMPANY";
+      ownMatch.innerHTML = "";
+      ownNote.textContent = "Ownership percentages are not published by GLEIF, so no percentage threshold is applied and no percentage is estimated.";
+      treeHost.innerHTML = `<div class="cu-empty"><b>NO COMPANY SELECTED</b><p>Open Company Search and select a company to view its ownership and subsidiary records.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>`;
+      return;
+    }
+    if (ownershipLoading && !ownershipData) {
+      ownTitle.textContent = `${selected.name} · ownership`;
+      ownHint.textContent = "Loading parent and subsidiary control links from GLEIF…";
+      ownTag.className = "tag amber";
+      ownTag.textContent = "LOADING · GLEIF";
+      ownMatch.innerHTML = "";
+      treeHost.innerHTML = `<div class="cu-empty"><b>LOADING OWNERSHIP…</b><p>Looking up the GLEIF legal entity record for ${esc(selected.name)} and its parent and subsidiary links.</p></div>`;
+      ownNote.textContent = "";
+      return;
+    }
+    if (ownershipError || !ownershipData) {
+      ownTitle.textContent = `${selected.name} · ownership`;
+      ownHint.textContent = "Ownership records could not be loaded.";
+      ownTag.className = "tag amber";
+      ownTag.textContent = "UNAVAILABLE";
+      ownMatch.innerHTML = "";
+      treeHost.innerHTML = `<div class="cu-empty"><b>OWNERSHIP UNAVAILABLE</b><p>${esc(ownershipError || "GLEIF did not return a response. Try again.")}</p><div class="cu-actions"><button class="btn small" type="button" data-cu-retry-ownership>TRY AGAIN</button></div></div>`;
+      ownNote.textContent = "";
+      return;
+    }
+    const data = ownershipData;
+    ownTitle.textContent = `${data.company.name} · ownership`;
+    if (data.status !== "connected" || !data.entity) {
+      ownHint.textContent = "Live GLEIF ownership lookup for the selected company.";
+      ownTag.className = "tag amber";
+      ownTag.textContent = "NO GLEIF MATCH";
+      ownMatch.innerHTML = "";
+      treeHost.innerHTML = `<div class="cu-empty"><b>NO GLEIF ENTITY MATCH</b><p>${esc(data.message || "No GLEIF entity with a similar legal name was found, so ownership links are not shown for this company.")}</p><p>GLEIF coverage depends on which legal entities have registered a Legal Entity Identifier (LEI).</p></div>`;
+      ownNote.textContent = "No ownership links are invented when GLEIF has no matching entity.";
+      return;
+    }
+    const ent = data.entity;
+    ownTag.className = "tag green";
+    ownTag.textContent = "LIVE · GLEIF";
+    ownHint.textContent = "Rows show the control relationships published by GLEIF for this legal entity. Use Display depth to show more or fewer levels.";
+    ownMatch.innerHTML = `<b>GLEIF entity:</b> ${esc(ent.legalName)}${ent.otherNames && ent.otherNames.length ? ` (${esc(ent.otherNames[0])})` : ""} · LEI ${esc(ent.lei)} · jurisdiction ${esc(ent.jurisdiction || "—")} · status ${esc(ent.status || "—")} · ${esc(data.matchedBy || "matched by GLEIF")}.`;
+    const rows = ownershipRows(data);
+    treeHost.innerHTML = rows
+      .map(
+        (r) =>
+          `<div class="cu-tree-row" data-level="${r.level}"><span class="${r.cls}">${esc(r.label)}</span><i>${esc(r.right)}</i><span class="tag">${esc(r.tag)}</span></div>`,
+      )
+      .join("");
+    const notes: string[] = [data.note || "GLEIF publishes control relationships, not exact ownership percentages."];
+    if (data.childrenTotal > data.children.length) notes.push(`Showing ${data.children.length} of ${data.childrenTotal} direct subsidiaries published in GLEIF.`);
+    if (data.childrenError) notes.push(data.childrenError);
+    ownNote.textContent = notes.join(" ");
+    applyDepth();
+  };
+
+  const loadOwnership = async () => {
+    if (!selected || ownershipLoading || ownershipData) return;
+    const seq = ++ownershipSeq;
+    ownershipLoading = true;
+    renderOwnership();
+    try {
+      const data = (await apiGet(`/api/company?view=ownership&cik=${encodeURIComponent(selected.cik)}`)) as unknown as Ownership;
+      if (seq !== ownershipSeq) return;
+      ownershipData = data;
+      ownershipError = "";
+    } catch (err) {
+      if (seq !== ownershipSeq) return;
+      ownershipError = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (seq === ownershipSeq) {
+        ownershipLoading = false;
+        renderOwnership();
+        renderGraph();
+      }
+    }
+  };
+
+  /* ---------------- relationship graph ---------------- */
+  const applyGraphLayer = () => {
+    $$<HTMLButtonElement>("[data-cu-layer]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.cuLayer === graphLayer)));
+    $$<SVGGElement>("[data-cu-node]").forEach((n) => {
+      const match = graphLayer === "all" || n.dataset.cuNodeLayer === graphLayer || n.dataset.cuNode === "subject";
+      n.classList.toggle("is-dim", !match);
+    });
+    $$<SVGLineElement>("[data-cu-edge]").forEach((e) => e.classList.toggle("is-dim", !(graphLayer === "all" || e.dataset.cuEdge === graphLayer)));
+  };
+
+  const showNode = (id: string) => {
+    $$<SVGGElement>("[data-cu-node]").forEach((n) => n.classList.toggle("is-selected", n.dataset.cuNode === id));
+    const hit = graphInfo.get(id);
+    if (!hit) return;
+    nodeInfo.innerHTML = `<span class="label">${esc(hit.title)}</span><p>${esc(hit.body)}</p>`;
+  };
+
+  const graphResetInfo = () => {
+    if (graphLayer === "partner") {
+      nodeInfo.innerHTML = `<span class="label">Layer filter</span><p>GLEIF publishes ownership and subsidiary control links only. Supply, partnership and joint-venture links are not in this source, so this layer is empty.</p>`;
+    } else if (selected) {
+      nodeInfo.innerHTML = `<span class="label">Selected company</span><p><b>${esc(selected.name)}</b> — ${esc(graphSummary || "Relationship links are loading.")} Click a node to inspect its GLEIF record.</p>`;
+    } else {
+      nodeInfo.innerHTML = `<span class="label">Selected node</span><p>Click or focus a node to inspect its GLEIF record.</p>`;
+    }
+  };
+
+  const renderGraph = () => {
+    graphInfo = new Map();
+    graphSummary = "";
+    if (!selected) {
+      graphHint.textContent = "Select a company to draw its parent and subsidiary control links from GLEIF. Supply and partnership links are not in this source.";
+      graphTag.className = "tag";
+      graphTag.textContent = "SELECT A COMPANY";
+      graphWrap.innerHTML = `<div class="cu-empty"><b>NO COMPANY SELECTED</b><p>Open Company Search and select a company to view its GLEIF ownership and subsidiary links.</p><div class="cu-actions"><button class="btn small" type="button" data-cu-go-search>OPEN COMPANY SEARCH</button></div></div>`;
+      graphResetInfo();
+      return;
+    }
+    if (ownershipLoading && !ownershipData) {
+      graphHint.textContent = "Loading GLEIF ownership and subsidiary links…";
+      graphTag.className = "tag amber";
+      graphTag.textContent = "LOADING · GLEIF";
+      graphWrap.innerHTML = `<div class="cu-empty"><b>LOADING GRAPH…</b><p>Reading GLEIF parent and subsidiary relationships for ${esc(selected.name)}.</p></div>`;
+      graphResetInfo();
+      return;
+    }
+    if (ownershipError || !ownershipData) {
+      graphHint.textContent = "Relationship records could not be loaded.";
+      graphTag.className = "tag amber";
+      graphTag.textContent = "UNAVAILABLE";
+      graphWrap.innerHTML = `<div class="cu-empty"><b>GRAPH UNAVAILABLE</b><p>${esc(ownershipError || "GLEIF did not return a response.")}</p><div class="cu-actions"><button class="btn small" type="button" data-cu-retry-ownership>TRY AGAIN</button></div></div>`;
+      graphResetInfo();
+      return;
+    }
+    const data = ownershipData;
+    if (data.status !== "connected" || !data.entity) {
+      graphHint.textContent = "GLEIF has no matching legal entity for this company, so no relationship graph is drawn.";
+      graphTag.className = "tag amber";
+      graphTag.textContent = "NO GLEIF MATCH";
+      graphWrap.innerHTML = `<div class="cu-empty"><b>NO GLEIF ENTITY MATCH</b><p>${esc(data.message || "No GLEIF entity with a similar legal name was found.")}</p></div>`;
+      graphResetInfo();
+      return;
+    }
+    const ent = data.entity;
+    const companyName = data.company.name;
+    const companyLabel = cleanName(companyName);
+    type GNode = { id: string; label: string; x: number; y: number; r: number; layer: "ownership" | "subsidiary" | "partner"; subject?: boolean };
+    const nodes: GNode[] = [];
+    const edges: { a: string; b: string; layer: "ownership" | "subsidiary" | "partner" }[] = [];
+    const parentList: { p: Parent; label: string }[] = [];
+    const seen = new Set<string>();
+    for (const rel of ["Ultimate parent", "Direct parent"]) {
+      const p = data.parents.find((x) => x.relation === rel);
+      if (!p || seen.has(p.lei)) continue;
+      seen.add(p.lei);
+      const both = data.parents.some((x) => x.lei === p.lei && x.relation !== p.relation);
+      parentList.push({ p, label: both ? "Ultimate & direct parent" : p.relation });
+    }
+    parentList.forEach(({ p, label }, i) => {
+      const x = parentList.length === 1 ? 380 : 190 + i * 380;
+      nodes.push({ id: `p${i}`, label: trunc(p.name, 22).toUpperCase(), x, y: 62, r: 20, layer: "ownership" });
+      edges.push({ a: `p${i}`, b: "subject", layer: "ownership" });
+      graphInfo.set(`p${i}`, {
+        title: `${label} · GLEIF`,
+        body: `${cleanName(p.name)}. LEI ${p.lei} · ${p.jurisdiction || "jurisdiction not published"} · status ${p.status || "unknown"}${p.since ? ` · relationship since ${p.since}` : ""}. Relation: ${p.relationType || "consolidation"}.`,
+      });
+    });
+    const subjY = 190;
+    nodes.push({ id: "subject", label: trunc(data.company.ticker || companyName, 18).toUpperCase(), x: 380, y: subjY, r: 26, layer: "ownership", subject: true });
+    graphInfo.set("subject", {
+      title: "Selected company · GLEIF",
+      body: `${companyLabel}. LEI ${ent.lei} · ${ent.jurisdiction || "jurisdiction not published"} · status ${ent.status || "unknown"}. ${data.matchedBy || "Matched in GLEIF"}.`,
+    });
+    const kids = data.children.slice(0, 8);
+    kids.forEach((c, i) => {
+      const ri = Math.floor(i / 4);
+      const countInRow = Math.min(4, kids.length - ri * 4);
+      const ci = i % 4;
+      const x = countInRow <= 1 ? 380 : 110 + ci * (540 / (countInRow - 1));
+      const y = 320 + ri * 86;
+      nodes.push({ id: `c${i}`, label: trunc(c.name, 20).toUpperCase(), x, y, r: 16, layer: "subsidiary" });
+      edges.push({ a: "subject", b: `c${i}`, layer: "subsidiary" });
+      graphInfo.set(`c${i}`, {
+        title: "Subsidiary · GLEIF",
+        body: `${cleanName(c.name)}. LEI ${c.lei} · ${c.jurisdiction || "jurisdiction not published"} · status ${c.status || "unknown"}. Listed by GLEIF as a direct child consolidated by ${companyLabel}.`,
+      });
+    });
+    const height = kids.length > 4 ? 448 : 404;
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const edgesSvg = edges
+      .map((e) => {
+        const a = byId.get(e.a);
+        const b = byId.get(e.b);
+        if (!a || !b) return "";
+        return `<line class="cu-edge" data-cu-edge="${e.layer}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" />`;
+      })
+      .join("");
+    const nodesSvg = nodes
+      .map(
+        (n) => `
+      <g class="cu-node${n.subject ? " is-subject" : ""}" data-cu-node="${n.id}" data-cu-node-layer="${n.layer}" tabindex="0" role="button" aria-label="${esc(n.label)} GLEIF node">
+        <circle cx="${n.x}" cy="${n.y}" r="${n.r}" />
+        <circle class="cu-node-ring" cx="${n.x}" cy="${n.y}" r="${n.r + 8}" />
+        <text x="${n.x}" y="${n.y + n.r + 16}" text-anchor="middle">${esc(n.label)}</text>
+      </g>`,
+      )
+      .join("");
+    graphWrap.innerHTML = `<svg class="cu-graph" data-cu-graph viewBox="0 0 760 ${height}" role="img" aria-label="Corporate relationship graph from GLEIF for ${esc(companyName)}">${edgesSvg}${nodesSvg}</svg>`;
+    graphHint.textContent = `Parent and subsidiary control links from GLEIF for ${companyName}. Node labels are truncated names or tickers; click a node for its LEI details. Supply and partnership links are not in this source.`;
+    graphTag.className = "tag green";
+    graphTag.textContent = "LIVE · GLEIF";
+    graphSummary = `${parentList.length} parent link${parentList.length === 1 ? "" : "s"} and ${data.childrenTotal} direct subsidiary record${data.childrenTotal === 1 ? "" : "s"} published in GLEIF.`;
+    $$<SVGGElement>("[data-cu-node]").forEach((n) => {
+      n.addEventListener("click", () => showNode(n.dataset.cuNode ?? ""));
+      n.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          showNode(n.dataset.cuNode ?? "");
+        }
+      });
+    });
+    applyGraphLayer();
+    graphResetInfo();
+  };
+
+  $$<HTMLButtonElement>("[data-cu-layer]").forEach((b) =>
+    b.addEventListener("click", () => {
+      graphLayer = b.dataset.cuLayer ?? "all";
+      applyGraphLayer();
+      $$<SVGGElement>("[data-cu-node]").forEach((n) => n.classList.remove("is-selected"));
+      graphResetInfo();
+    }),
+  );
+  depthSelect.addEventListener("change", applyDepth);
+
+  /* ---------------- company selection ---------------- */
+  const ensureProfile = () => {
+    if (!selected || profileData || profileLoading) return;
+    void loadProfile();
+  };
+  const ensureOwnership = () => {
+    if (!selected || ownershipData || ownershipLoading) return;
+    void loadOwnership();
+  };
+
+  const activate = (name: string) => {
+    selectTab(name);
+    if (name === "profile" || name === "filings") {
+      renderProfile();
+      renderFilings();
+      ensureProfile();
+    }
+    if (name === "relationships" || name === "ownership") {
+      renderOwnership();
+      renderGraph();
+      ensureOwnership();
+    }
+    if (name === "compare") renderCompare();
+  };
+  tabs.forEach((t) => t.addEventListener("click", () => activate(t.dataset.cuTab ?? "search")));
+
+  const openCompany = (ref: CompanyRef, tab: string) => {
+    const changed = !selected || selected.cik !== ref.cik;
+    if (changed || !ref.cik) {
+      selected = { ...ref };
+      profileData = null;
+      ownershipData = null;
+      profileError = "";
+      ownershipError = "";
+      profileLoading = false;
+      ownershipLoading = false;
+      profileSeq++;
+      ownershipSeq++;
+    }
+    renderSelectedBar();
+    renderProfile();
+    renderFilings();
+    renderOwnership();
+    renderGraph();
+    activate(tab);
+  };
+
+  const resolveCompany = async (raw: string): Promise<CompanyRef | null> => {
+    const q = raw.trim().replace(/\s+/g, " ").slice(0, 80);
+    if (!q) return null;
+    const data = await apiGet(`/api/company?view=search&q=${encodeURIComponent(q)}`);
+    const items = (Array.isArray(data.items) ? data.items : []) as SearchItem[];
+    if (!items.length) return null;
+    const Q = q.toUpperCase();
+    const hit = items.find((it) => it.ticker === Q) || items.find((it) => it.name.toUpperCase().includes(Q)) || items[0];
+    return { cik: hit.cik, ticker: hit.ticker, name: hit.name };
+  };
+
+  /* ---------------- search ---------------- */
+  const renderSearchResults = (q: string, data: { total: number; items: SearchItem[]; exchange: string; source: string; fetchedAt: string; exchangeOptions: string[] }) => {
+    searchItems = new Map(data.items.map((it) => [it.cik, it]));
+    const head = `<div class="cu-result-head"><b>${data.total} COMPAN${data.total === 1 ? "Y" : "IES"} FOUND</b><span>Query “${esc(q)}” · ${esc(data.exchange)} · showing ${data.items.length} · ${esc(data.source)}</span></div>`;
+    if (!data.items.length) {
+      searchResult.innerHTML = `${head}<div class="cu-empty"><b>NO MATCHING SEC REGISTRANT</b><p>No US-listed SEC registrant matched “${esc(q)}”${data.exchange && data.exchange !== "All exchanges" ? ` on ${esc(data.exchange)}` : ""}. Check the spelling, try a ticker such as AAPL or MSFT, or set Exchange to All exchanges.</p></div>`;
+      return;
+    }
+    const list = data.items
+      .map(
+        (it) => `
+        <div class="cu-result-card" data-cu-result="${esc(it.cik)}">
+          <div class="cu-result-main">
+            <b>${esc(it.name)}</b>
+            <span>${esc(it.ticker)} · ${esc(it.exchange || "Exchange not listed")} · CIK ${esc(it.cik)}</span>
+          </div>
+          <div class="cu-actions">
+            <button class="btn small primary" type="button" data-cu-use="profile" data-cu-cik="${esc(it.cik)}">OPEN PROFILE</button>
+            <button class="btn small" type="button" data-cu-use="compare" data-cu-cik="${esc(it.cik)}">ADD TO COMPARE</button>
+            <button class="btn small" type="button" data-cu-use="watchlist" data-cu-cik="${esc(it.cik)}">ADD TO WATCHLIST</button>
+          </div>
+        </div>`,
+      )
+      .join("");
+    searchResult.innerHTML = `${head}<div class="cu-result-list">${list}</div><p class="cu-msg" data-cu-use-msg aria-live="polite"></p>`;
+    const useMsg = searchResult.querySelector<HTMLElement>("[data-cu-use-msg]");
+    searchResult.querySelectorAll<HTMLButtonElement>("[data-cu-use]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const item = searchItems.get(b.dataset.cuCik ?? "");
+        if (!item) return;
+        const ref: CompanyRef = { cik: item.cik, ticker: item.ticker, name: item.name };
+        const action = b.dataset.cuUse;
+        if (action === "profile") {
+          openCompany(ref, "profile");
+        } else if (action === "compare") {
+          addCompareItem(ref);
+          activate("compare");
+        } else if (action === "watchlist") {
+          addWatchItem(`${item.name} (${item.ticker})`);
+          if (useMsg) useMsg.textContent = `“${item.name} (${item.ticker})” added to the watchlist on this device.`;
+        }
+      }),
+    );
+  };
+
+  const runSearch = async () => {
+    const q = queryInput.value.trim().replace(/\s+/g, " ").slice(0, 80);
+    if (!q) {
+      searchResult.innerHTML = `<div class="cu-empty"><b>TYPE A COMPANY TO SEARCH</b><p>Enter a company name or ticker, for example Apple or AAPL.</p></div>`;
+      return;
+    }
+    const exchange = exchangeSelect.value;
+    searchResult.innerHTML = `<div class="cu-empty"><b>SEARCHING SEC EDGAR…</b><p>Looking up “${esc(q)}”${exchange !== "All exchanges" ? ` on ${esc(exchange)}` : ""}.</p></div>`;
+    try {
+      const data = (await apiGet(`/api/company?view=search&q=${encodeURIComponent(q)}&exchange=${encodeURIComponent(exchange)}`)) as unknown as {
+        total: number;
+        items: SearchItem[];
+        exchange: string;
+        source: string;
+        fetchedAt: string;
+        exchangeOptions: string[];
+      };
+      renderSearchResults(q, data);
+    } catch (err) {
+      searchResult.innerHTML = `<div class="cu-empty"><b>SEARCH UNAVAILABLE</b><p>${esc(err instanceof Error ? err.message : String(err))}</p><p>The SEC EDGAR search service did not respond. Try again shortly.</p></div>`;
+    }
+  };
+  searchForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    void runSearch();
+  });
+
+  /* ---------------- compare ---------------- */
+  let compare: CompanyRef[] = loadStoredCompare();
+  const compareColumns = new Map<string, CompareColumn>();
+  const compareErrors = new Map<string, string>();
+  let compareLoading = false;
+  let compareError = "";
+  let compareSeq = 0;
+
+  const compareCell = (item: CompanyRef, fn: (c: CompareColumn) => string): string => {
+    const col = compareColumns.get(item.cik);
+    if (!col) {
+      if (compareErrors.has(item.cik)) return `<span class="cu-cell-missing" title="${esc(compareErrors.get(item.cik) ?? "")}">Unavailable</span>`;
+      return `<span class="cu-cell-wait">…</span>`;
+    }
+    if (col.status !== "connected") return `<span class="cu-cell-missing" title="${esc(col.message || "")}">Unavailable</span>`;
+    const v = fn(col);
+    return v ? esc(v) : "—";
+  };
+
+  const COMPARE_ROWS: { label: string; fn: (c: CompareColumn) => string }[] = [
+    { label: "Market capitalisation (estimate)", fn: (c) => (c.derived?.marketCap ? fmtMoney(c.derived.marketCap.value, c.derived.marketCap.currency || c.currency || "USD") : "") },
+    { label: "Revenue · latest annual", fn: (c) => (c.financials?.revenue ? fmtMoney(c.financials.revenue.value, c.financials.currency) : "") },
+    { label: "Net income · latest annual", fn: (c) => (c.financials?.netIncome ? fmtMoney(c.financials.netIncome.value, c.financials.currency) : "") },
+    { label: "Diluted EPS · latest annual", fn: (c) => (c.financials?.epsDiluted ? fmtNum(c.financials.epsDiluted.value, 2) : "") },
+    { label: "P/E ratio (annual EPS)", fn: (c) => (c.derived?.peRatio ? fmtNum(c.derived.peRatio.value, 1) : "") },
+    { label: "Dividend yield", fn: (c) => (c.derived?.dividendYield ? `${fmtNum(c.derived.dividendYield.value, 2)}%` : "") },
+    { label: "Total assets · latest annual", fn: (c) => (c.financials?.totalAssets ? fmtMoney(c.financials.totalAssets.value, c.financials.currency) : "") },
+    { label: "Headquarters", fn: (c) => [c.headquarters?.city, c.headquarters?.region].filter(Boolean).join(", ") },
+    { label: "Exchange", fn: (c) => c.exchange || "" },
+  ];
+
   const renderCompare = () => {
     if (!compare.length) {
-      compareHost.innerHTML = `<div class="cu-empty"><b>NO COMPANIES IN THE COMPARISON</b><p>Add up to three company name or ticker labels. Metric rows stay blank because no financial data source is connected.</p></div>`;
+      compareHost.innerHTML = `<div class="cu-empty"><b>NO COMPANIES IN THE COMPARISON</b><p>Add up to three company names or tickers above, for example Apple, MSFT or NVDA. Each company loads live financial data from SEC EDGAR and a latest price from Yahoo Finance.</p></div>`;
+      compareFoot.textContent = "Comparison slots are stored on this device as tickers only. Financial data is fetched live from the read-only company API.";
       return;
     }
     compareHost.innerHTML = `
       <div class="cu-table-wrap">
-        <table class="cu-table">
+        <table class="cu-table cu-table-compare">
           <thead><tr><th scope="col">METRIC</th>${compare
             .map(
               (c, i) => `<th scope="col">
                 <div class="cu-col-head">
-                  <button type="button" class="cu-col-name" data-cu-open-profile="${esc(c)}" title="Open profile preview">${esc(c)}</button>
-                  <button type="button" class="cu-col-remove" data-cu-compare-remove="${i}" aria-label="Remove ${esc(c)} from comparison">×</button>
+                  <button type="button" class="cu-col-name" data-cu-open-profile data-cu-cik="${esc(c.cik)}" data-cu-ticker="${esc(c.ticker)}" data-cu-name="${esc(c.name)}" title="Open profile">${esc(c.ticker || c.name)}<span class="cu-col-sub">${esc(c.name)}</span></button>
+                  <button type="button" class="cu-col-remove" data-cu-compare-remove="${i}" aria-label="Remove ${esc(c.name)} from comparison">×</button>
                 </div>
               </th>`,
             )
             .join("")}</tr></thead>
-          <tbody>${COMPARE_METRICS.map(
-            (m) => `<tr><th scope="row">${esc(m)}</th>${compare.map(() => "<td>—</td>").join("")}</tr>`,
+          <tbody>${COMPARE_ROWS.map(
+            (row) => `<tr><th scope="row">${esc(row.label)}</th>${compare.map((c) => `<td>${compareCell(c, row.fn)}</td>`).join("")}</tr>`,
           ).join("")}</tbody>
         </table>
       </div>`;
@@ -427,14 +1238,65 @@ export function mountCompanyUniverse(root: ParentNode): void {
       b.addEventListener("click", () => {
         compare.splice(Number(b.dataset.cuCompareRemove), 1);
         saveStore(STORE_COMPARE, compare);
+        compareError = "";
         renderCompare();
+        void loadCompare();
       }),
     );
+    if (compareLoading) {
+      compareFoot.textContent = "Loading live SEC financials and latest prices for the selected companies…";
+    } else if (compareError) {
+      compareFoot.textContent = `Comparison data unavailable: ${compareError}`;
+    } else {
+      const ok = compare.filter((c) => compareColumns.has(c.cik)).length;
+      compareFoot.textContent = ok === compare.length
+        ? "Latest annual SEC XBRL figures and latest Yahoo Finance price. Market capitalisation = price × latest reported shares (estimate). Not investment advice."
+        : "Columns marked “Unavailable” could not be loaded from SEC EDGAR. Remove the company and add it again to retry.";
+    }
   };
-  const addCompare = (raw: string): boolean => {
-    const label = raw.trim().replace(/\s+/g, " ").slice(0, 60);
-    if (!label) return false;
-    if (compare.some((c) => c.toLowerCase() === label.toLowerCase())) {
+
+  const loadCompare = async () => {
+    if (!compare.length) return;
+    const missing = compare.filter((c) => !compareColumns.has(c.cik) && !compareErrors.has(c.cik));
+    if (!missing.length) {
+      renderCompare();
+      return;
+    }
+    const seq = ++compareSeq;
+    compareLoading = true;
+    compareError = "";
+    for (const c of missing) compareErrors.delete(c.cik);
+    renderCompare();
+    try {
+      const data = (await apiGet(`/api/company?view=compare&ciks=${compare.map((c) => encodeURIComponent(c.cik)).join(",")}`)) as unknown as { columns: CompareColumn[] };
+      if (seq !== compareSeq) return;
+      for (const col of data.columns || []) {
+        const item = compare.find((c) => c.cik === col.cik);
+        if (!item) continue;
+        if (col.status === "connected") {
+          compareColumns.set(col.cik, col);
+          compareErrors.delete(col.cik);
+          if (col.name) item.name = col.name;
+          if (col.ticker) item.ticker = col.ticker;
+        } else {
+          compareErrors.set(col.cik, col.message || "No data returned for this CIK.");
+        }
+      }
+      saveStore(STORE_COMPARE, compare);
+    } catch (err) {
+      if (seq !== compareSeq) return;
+      compareError = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (seq === compareSeq) {
+        compareLoading = false;
+        renderCompare();
+      }
+    }
+  };
+
+  function addCompareItem(ref: CompanyRef): boolean {
+    const label = `${ref.name}${ref.ticker ? ` (${ref.ticker})` : ""}`;
+    if (compare.some((c) => c.cik === ref.cik)) {
       compareMsg.textContent = `“${label}” is already in the comparison.`;
       return true;
     }
@@ -442,24 +1304,36 @@ export function mountCompanyUniverse(root: ParentNode): void {
       compareMsg.textContent = "The comparison holds three companies. Remove one before adding another.";
       return true;
     }
-    compare = [...compare, label];
+    compare = [...compare, { cik: ref.cik, ticker: ref.ticker, name: ref.name }];
     saveStore(STORE_COMPARE, compare);
-    compareMsg.textContent = `Added “${label}”. Values stay blank until data is connected.`;
-    renderCompare();
+    compareMsg.textContent = `Added “${label}”. Loading its SEC financials…`;
+    void loadCompare();
     return true;
-  };
-  $<HTMLFormElement>("[data-cu-compare-form]").addEventListener("submit", (ev) => {
+  }
+
+  $<HTMLFormElement>("[data-cu-compare-form]").addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    if (!addCompare(compareInput.value)) compareMsg.textContent = "Type a company name or ticker label first.";
-    else compareInput.value = "";
+    const raw = compareInput.value.trim().replace(/\s+/g, " ").slice(0, 60);
+    if (!raw) {
+      compareMsg.textContent = "Type a company name or ticker first, for example MSFT.";
+      return;
+    }
+    compareMsg.textContent = `Looking up “${raw}” in SEC EDGAR…`;
+    try {
+      const ref = await resolveCompany(raw);
+      if (!ref) {
+        compareMsg.textContent = `No US-listed SEC registrant matched “${raw}”. Try a ticker such as AAPL or a full company name.`;
+        return;
+      }
+      if (addCompareItem(ref)) compareInput.value = "";
+      activate("compare");
+      renderCompare();
+    } catch (err) {
+      compareMsg.textContent = `Lookup failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
   });
-  renderCompare();
 
   /* ---------------- watchlists ---------------- */
-  const watchHost = $<HTMLElement>("[data-cu-watchlists]");
-  const watchMsg = $<HTMLElement>("[data-cu-wl-msg]");
-  const watchForm = $<HTMLFormElement>("[data-cu-wl-form]");
-  const watchInput = $<HTMLInputElement>("[data-cu-wl-input]");
   const persistWatch = () => saveStore(STORE_WATCH, watchlists);
   const ensureWatchlist = (): WatchList => {
     if (watchlists.length) return watchlists[0];
@@ -474,19 +1348,19 @@ export function mountCompanyUniverse(root: ParentNode): void {
     const list = ensureWatchlist();
     if (!list.items.some((x) => x.toLowerCase() === label.toLowerCase())) {
       if (list.items.length >= 25) {
-        watchMsg.textContent = "A watchlist holds up to 25 company labels.";
+        watchMsg.textContent = "A watchlist holds up to 25 companies.";
         return true;
       }
       list.items.push(label);
       persistWatch();
     }
-    watchMsg.textContent = `“${label}” saved to “${list.name}” on this device. Alerts are not connected.`;
+    watchMsg.textContent = `“${label}” saved to “${list.name}” on this device. Click it to open its profile. Alerts are not connected.`;
     renderWatch();
     return true;
   };
   const renderWatch = () => {
     if (!watchlists.length) {
-      watchHost.innerHTML = `<div class="cu-empty"><b>NO WATCHLISTS YET</b><p>Create a private watchlist above, then add company name or ticker labels. Lists stay in this browser only.</p></div>`;
+      watchHost.innerHTML = `<div class="cu-empty"><b>NO WATCHLISTS YET</b><p>Create a private watchlist above, then add companies from search. Lists stay in this browser only.</p></div>`;
       return;
     }
     watchHost.innerHTML = watchlists
@@ -494,11 +1368,11 @@ export function mountCompanyUniverse(root: ParentNode): void {
         (w) => `
         <div class="cu-wl" data-cu-wl="${esc(w.id)}">
           <div class="cu-wl-head">
-            <div><b>${esc(w.name)}</b><span class="label">${w.items.length} ${w.items.length === 1 ? "label" : "labels"}</span></div>
+            <div><b>${esc(w.name)}</b><span class="label">${w.items.length} ${w.items.length === 1 ? "company" : "companies"}</span></div>
             <button class="cu-col-remove" type="button" data-cu-wl-delete="${esc(w.id)}" aria-label="Delete watchlist ${esc(w.name)}">×</button>
           </div>
           <div class="cu-wl-items">
-            ${w.items.length ? w.items.map((it) => `<span class="cu-wl-item"><button type="button" class="cu-wl-open" data-cu-open-profile="${esc(it)}">${esc(it)}</button><button type="button" class="cu-wl-remove" data-cu-wl-remove="${esc(it)}" aria-label="Remove ${esc(it)} from ${esc(w.name)}">×</button></span>`).join("") : `<p class="cu-hint">No companies added yet. Add a name or ticker label below.</p>`}
+            ${w.items.length ? w.items.map((it) => `<span class="cu-wl-item"><button type="button" class="cu-wl-open" data-cu-open-watch="${esc(it)}">${esc(it)}</button><button type="button" class="cu-wl-remove" data-cu-wl-remove="${esc(it)}" aria-label="Remove ${esc(it)} from ${esc(w.name)}">×</button></span>`).join("") : `<p class="cu-hint">No companies added yet. Add a company from search or type a name below.</p>`}
           </div>
           <form class="cu-inline-form cu-inline-sm" data-cu-wl-item-form="${esc(w.id)}" novalidate>
             <input type="text" placeholder="Add company name or ticker" aria-label="Add company to ${esc(w.name)}" maxlength="60" />
@@ -537,7 +1411,7 @@ export function mountCompanyUniverse(root: ParentNode): void {
         if (!list) return;
         if (!list.items.some((x) => x.toLowerCase() === label.toLowerCase())) {
           if (list.items.length >= 25) {
-            watchMsg.textContent = "A watchlist holds up to 25 company labels.";
+            watchMsg.textContent = "A watchlist holds up to 25 companies.";
             return;
           }
           list.items.push(label);
@@ -571,111 +1445,60 @@ export function mountCompanyUniverse(root: ParentNode): void {
   });
   renderWatch();
 
-  /* ---------------- search ---------------- */
-  const searchForm = $<HTMLFormElement>("[data-cu-search-form]");
-  const queryInput = $<HTMLInputElement>("[data-cu-query]");
-  const searchResult = $<HTMLElement>("[data-cu-search-result]");
-  searchForm.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const q = queryInput.value.trim().replace(/\s+/g, " ").slice(0, 80);
-    if (!q) {
-      searchResult.innerHTML = `<div class="cu-empty"><b>TYPE A COMPANY TO SEARCH</b><p>Enter a company name, ticker or identifier. No records are returned until a company data source is connected.</p></div>`;
-      return;
-    }
-    const region = $<HTMLSelectElement>("[data-cu-region]").value;
-    const sector = $<HTMLSelectElement>("[data-cu-sector]").value;
-    searchResult.innerHTML = `
-      <div class="cu-empty cu-result-card">
-        <b>0 COMPANIES RETURNED · DATA SOURCE NOT CONNECTED</b>
-        <p>Query “${esc(q)}” · Region: ${esc(region)} · Sector: ${esc(sector)}. The search works, but no company records are displayed because no licensed company data source is connected yet.</p>
-        <div class="cu-actions">
-          <button class="btn small" type="button" data-cu-use="profile">OPEN PROFILE PREVIEW</button>
-          <button class="btn small" type="button" data-cu-use="compare">ADD TO COMPARE</button>
-          <button class="btn small" type="button" data-cu-use="watchlist">ADD TO WATCHLIST</button>
-        </div>
-        <p class="cu-msg" data-cu-use-msg aria-live="polite"></p>
-      </div>`;
-    const useMsg = searchResult.querySelector<HTMLElement>("[data-cu-use-msg]");
-    searchResult.querySelectorAll<HTMLButtonElement>("[data-cu-use]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const action = b.dataset.cuUse;
-        if (action === "profile") {
-          setProfile(q);
-          selectTab("profile");
-        } else if (action === "compare") {
-          addCompare(q);
-          selectTab("compare");
-        } else if (action === "watchlist") {
-          addWatchItem(q);
-          selectTab("watchlist");
-        }
-        if (useMsg) useMsg.textContent = `“${q}” passed to the ${action === "watchlist" ? "watchlist" : action} tool. No company record is created.`;
-      }),
-    );
-  });
-
-  /* ---------------- relationship graph ---------------- */
-  const svg = $<SVGSVGElement>("[data-cu-graph]");
-  const nodeInfo = $<HTMLElement>("[data-cu-node-info]");
-  const nodeEls = $$<SVGGElement>("[data-cu-node]");
-  const edgeEls = $$<SVGLineElement>("[data-cu-edge]");
-  $$<HTMLButtonElement>("[data-cu-layer]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const layer = b.dataset.cuLayer ?? "all";
-      $$<HTMLButtonElement>("[data-cu-layer]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-      svg.dataset.layer = layer;
-      nodeEls.forEach((n) => {
-        const match = layer === "all" || n.dataset.cuNodeLayer === layer || n.dataset.cuNode === "subject";
-        n.classList.toggle("is-dim", !match);
-      });
-      edgeEls.forEach((e) => e.classList.toggle("is-dim", !(layer === "all" || e.dataset.cuEdge === layer)));
-      nodeInfo.innerHTML = `<span class="label">Layer filter</span><p>Showing the ${esc(layer === "all" ? "complete illustrative graph" : layer)} layer. Layering works; real company links are not connected yet.</p>`;
-    }),
-  );
-  const selectNode = (node: SVGGElement) => {
-    nodeEls.forEach((n) => n.classList.toggle("is-selected", n === node));
-    const data = GRAPH_NODES.find((n) => n.id === node.dataset.cuNode);
-    if (!data) return;
-    nodeInfo.innerHTML = `<span class="label">Selected node · illustrative placeholder</span><p><b>${esc(data.label)}</b> — ${esc(data.sub)}. Node details appear when company relationship data is connected. This node is not a real company or ownership record.</p>`;
-  };
-  nodeEls.forEach((n) => {
-    n.addEventListener("click", () => selectNode(n));
-    n.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        selectNode(n);
-      }
-    });
-  });
-
-  /* ---------------- ownership preview ---------------- */
-  const ownRange = $<HTMLInputElement>("[data-cu-own-range]");
-  const ownOut = $<HTMLOutputElement>("[data-cu-own-out]");
-  const ownNote = $<HTMLElement>("[data-cu-own-note]");
-  const depthSelect = $<HTMLSelectElement>("[data-cu-depth]");
-  const treeRows = $$<HTMLElement>("[data-cu-tree] [data-level]");
-  const refreshOwn = () => {
-    const v = Number(ownRange.value);
-    ownOut.textContent = `≥ ${v}%`;
-    ownNote.textContent = `Threshold set to ≥ ${v}%. Rows shown are structural placeholders; ownership percentages are not connected, so no row is filtered out. Records are not invented.`;
-  };
-  ownRange.addEventListener("input", refreshOwn);
-  depthSelect.addEventListener("change", () => {
-    const depth = Number(depthSelect.value);
-    treeRows.forEach((r) => {
-      r.hidden = Number(r.dataset.level) > depth;
-    });
-  });
-  refreshOwn();
-
-  /* ---------------- search result quick actions (delegated for watchlist) ---------------- */
+  /* ---------------- delegated clicks and startup ---------------- */
   section.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement | null;
     if (!target) return;
-    const profileBtn = target.closest<HTMLButtonElement>("[data-cu-open-profile]");
-    if (profileBtn) {
-      setProfile(profileBtn.dataset.cuOpenProfile ?? "");
-      selectTab("profile");
+    if (target.closest("[data-cu-go-search]")) {
+      activate("search");
+      queryInput.focus();
+      return;
+    }
+    if (target.closest("[data-cu-retry-profile]")) {
+      profileData = null;
+      profileError = "";
+      profileLoading = false;
+      ensureProfile();
+      return;
+    }
+    if (target.closest("[data-cu-retry-ownership]")) {
+      ownershipData = null;
+      ownershipError = "";
+      ownershipLoading = false;
+      ensureOwnership();
+      return;
+    }
+    const prof = target.closest<HTMLButtonElement>("[data-cu-open-profile]");
+    if (prof) {
+      openCompany({ cik: prof.dataset.cuCik ?? "", ticker: prof.dataset.cuTicker ?? "", name: prof.dataset.cuName ?? "" }, "profile");
+      return;
+    }
+    const wl = target.closest<HTMLButtonElement>("[data-cu-open-watch]");
+    if (wl) {
+      const label = wl.dataset.cuOpenWatch ?? "";
+      watchMsg.textContent = `Looking up “${label}” in SEC EDGAR…`;
+      void (async () => {
+        try {
+          const ref = await resolveCompany(labelQuery(label));
+          if (!ref) {
+            watchMsg.textContent = `No US-listed SEC registrant matched “${label}”. Open the company in search and add it with its ticker.`;
+            return;
+          }
+          watchMsg.textContent = "";
+          openCompany(ref, "profile");
+        } catch (err) {
+          watchMsg.textContent = `Lookup failed: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      })();
     }
   });
+
+  renderSelectedBar();
+  renderProfile();
+  renderFilings();
+  renderOwnership();
+  renderGraph();
+  renderCompare();
+  void loadCompare();
+  selectTab("search");
 }

@@ -37,7 +37,7 @@ export const COMPANY_UNIVERSE = {
   intro:
     "A global corporate intelligence ecosystem for company search, corporate relationships, financial research, subsidiaries, ownership analysis and AI-assisted research.",
   note:
-    "The Company Universe workspace is not live yet. No company records, relationship graphs, filings, watchlists or AI answers are shown until the data sources and workspace are connected.",
+    "The Company Universe workspace shows live SEC EDGAR records for US-listed companies, GLEIF ownership and subsidiary links, and Yahoo Finance prices. Full-text filing search, corporate events and AI research are not connected yet and are marked coming soon.",
   features: [
     { title: "Global Company Discovery", desc: "Search and browse companies across markets and regions." },
     { title: "Detailed Company Profiles", desc: "One structured view of a company's business, leadership and financial position." },
