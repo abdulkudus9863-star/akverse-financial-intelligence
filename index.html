@@ -43,9 +43,9 @@
   </head>
   <body>
     <div id="app">
-      <div id="stage" aria-hidden="true"></div>
-      <div id="vignette" aria-hidden="true"></div>
-      <div id="grain" aria-hidden="true"></div>
+      <div id="world-bg" aria-hidden="true">
+        <img src="/dotted-world-map.svg" alt="" decoding="async" />
+      </div>
 
       <div id="preloader" role="status" aria-live="polite">
         <div class="pre-grid" aria-hidden="true"></div>
@@ -134,25 +134,8 @@
         </div>
       </nav>
 
-      <div id="hud" aria-hidden="true">
-        <div class="hud-line"><span class="dot"></span> 3D STUDIO ONLINE</div>
-        <div class="hud-hint">DRAG TO ORBIT · SCROLL TO EXPLORE · CLICK SCREENS</div>
-        <div class="hud-actions">
-          <button id="reset-camera" class="hud-btn" type="button" aria-label="Reset camera">RESET VIEW</button>
-        </div>
-      </div>
-
       <div id="toast" role="status" aria-live="polite"></div>
       <div id="modal-root"></div>
-      <div id="webgl-fallback" hidden>
-        <div>
-          <h2>3D STUDIO UNAVAILABLE</h2>
-          <p>
-            Your browser could not start WebGL. The full research content is still available below in a
-            flat, readable layout.
-          </p>
-        </div>
-      </div>
     </div>
     <noscript>
       <div style="padding: 48px; font-family: system-ui; color: #bfc5ca; background: #050505">

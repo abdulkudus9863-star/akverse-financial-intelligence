@@ -29,7 +29,7 @@ html { scroll-behavior: smooth; }
 }
 body {
   margin: 0;
-  background: var(--bg);
+  background: #000;
   color: var(--silver);
   font-family: var(--body);
   font-size: 15px;
@@ -50,16 +50,25 @@ button { cursor: pointer; background: none; border: 0; }
 }
 :focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 
-#stage { position: fixed; inset: 0; z-index: 1; }
-#stage canvas { display: block; width: 100% !important; height: 100% !important; }
-#css3d { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
-#vignette {
-  position: fixed; inset: 0; z-index: 3; pointer-events: none;
-  background: radial-gradient(ellipse at 50% 45%, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
+/* dotted world map background (behind every non-hero section) */
+#world-bg {
+  position: fixed; inset: 0; z-index: 0; overflow: hidden;
+  background: #000; pointer-events: none;
+  visibility: hidden;
 }
-#grain {
-  position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0.16;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.35'/%3E%3C/svg%3E");
+body.world-bg-on #world-bg { visibility: visible; }
+#world-bg img {
+  position: absolute; left: 50%; top: 50%;
+  width: min(92vw, 1520px); height: auto; max-width: none;
+  transform: translate(-50%, -50%);
+  opacity: 0.9; user-select: none;
+}
+body.is-hero-view #world-bg { visibility: hidden !important; }
+@media (max-width: 1023px) {
+  #world-bg img { width: min(116vw, 1100px); top: 45%; }
+}
+@media (max-width: 600px) {
+  #world-bg img { width: 128vw; top: 46%; opacity: 0.9; }
 }
 
 /* ---------- preloader ---------- */
@@ -486,7 +495,7 @@ details.acc p { margin-top: 8px; font-size: 13px; color: var(--silver); line-hei
 .plain-list li::before { content: "›"; color: var(--green); font-family: var(--mono); }
 
 /* ---------- footer ---------- */
-footer.site-foot { padding: 40px var(--pad) 110px; border-top: 1px solid var(--line); position: relative; z-index: 10; background: #050505; }
+footer.site-foot { padding: 40px var(--pad) 110px; border-top: 1px solid var(--line); position: relative; z-index: 10; background: transparent; }
 .foot-inner { max-width: 1440px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; color: var(--muted); }
 
 /* ---------- hud ---------- */
@@ -584,17 +593,6 @@ footer.site-foot { padding: 40px var(--pad) 110px; border-top: 1px solid var(--l
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-/* ---------- fallback ---------- */
-#webgl-fallback { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; padding: var(--pad); background: radial-gradient(circle at 50% 30%, #0b1a13, #050505 70%); }
-#webgl-fallback[hidden] { display: none; }
-#webgl-fallback > div { max-width: 520px; text-align: center; }
-#webgl-fallback h2 { font-size: 20px; letter-spacing: 0.1em; margin-bottom: 10px; }
-#webgl-fallback p { color: var(--muted); font-size: 13px; }
-body.no-webgl #stage { display: none; }
-body.no-webgl #sections { background: linear-gradient(#050505, #080a0b); pointer-events: auto; }
-body.no-webgl #hud { display: none; }
-body.no-webgl #vignette,
-body.no-webgl #grain { display: none; }
 
 /* canvas chart tooltip */
 .chart-tip { position: absolute; pointer-events: none; background: rgba(6, 8, 8, 0.95); border: 1px solid var(--line-strong); padding: 6px 9px; font-family: var(--mono); font-size: 10px; color: var(--silver); z-index: 5; white-space: pre; display: none; }

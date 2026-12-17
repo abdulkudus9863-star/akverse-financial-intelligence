@@ -1,7 +1,5 @@
 import "./styles.css";
-import type { StudioHandles } from "./scene";
-import { buildUI, getMonitorClick, handleZoneClick } from "./ui";
-import { getFeed } from "./market";
+import { buildUI } from "./ui";
 
 const preloader = document.getElementById("preloader");
 const preloaderFill = document.getElementById("preloader-fill");
@@ -10,8 +8,6 @@ const preloaderPct = document.getElementById("pre-pct");
 const preloaderClock = document.getElementById("pre-clock");
 const preloaderTitle = document.getElementById("pre-title-state");
 const continueBtn = document.getElementById("pre-continue") as HTMLButtonElement | null;
-const stage = document.getElementById("stage");
-const fallback = document.getElementById("webgl-fallback");
 
 const started = performance.now();
 const MIN_INTRO = 2600;
@@ -62,26 +58,6 @@ function fail(message: string): void {
   if (preloaderTitle) preloaderTitle.textContent = "STANDBY";
   preloader?.classList.add("error");
   if (continueBtn) continueBtn.hidden = false;
-}
-
-function hasWebGL(): boolean {
-  try {
-    const canvas = document.createElement("canvas");
-    return Boolean(
-      canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl"),
-    );
-  } catch {
-    return false;
-  }
-}
-
-function showFallback(): void {
-  // The hero uses a static room visual and the interactive sections work flat,
-  // so WebGL failure never shows an error or leaves an empty hero.
-  document.body.classList.add("no-webgl");
-  if (fallback) fallback.hidden = true;
-  const hud = document.getElementById("hud");
-  if (hud) hud.style.display = "none";
 }
 
 /* Decorative chart: an illustration, never market data. */
@@ -185,105 +161,36 @@ async function boot(): Promise<void> {
   setModule("system", "ok");
   progress(16, "SYSTEM READY");
 
-  if (!stage || !hasWebGL()) {
-    showFallback();
-    setModule("chart", "fail", "FLAT");
-    setModule("market", "fail", "OFFLINE");
-    progress(46, "LOADING FLAT LAYOUT");
-    buildUI(null);
-    setModule("strategy", "ok");
-    progress(74, "FLAT LAYOUT READY");
-    finish();
-    return;
-  }
-
-  let studio: StudioHandles | null = null;
-  progress(28, "LOADING 3D STUDIO");
-  setModule("chart", "wait");
-  try {
-    // Load the heavy 3D module only when it is needed, so the page and the
-    // loader can paint before Three.js is parsed.
-    const { createStudio } = await import("./scene");
-    progress(34, "INITIALIZING MARKET ENGINE");
-    studio = createStudio(stage, {
-      onMonitorClick: (id) => getMonitorClick()(id),
-      onZoneClick: (action) => {
-        handleZoneClick(action);
-      },
-    });
-    setModule("chart", "ok");
-    progress(44, "CHART ENGINE READY");
-  } catch (err) {
-    console.error("3D studio failed to start:", err);
-    showFallback();
-    setModule("chart", "fail", "FAIL");
-  }
+  setModule("market", "ok");
+  progress(28, "LOADING INTERFACE");
+  setModule("chart", "ok");
+  progress(44, "CHART ENGINE READY");
 
   progress(56, "INITIALIZING STRATEGY MODULES");
   try {
-    buildUI(studio);
+    buildUI(null);
     setModule("strategy", "ok");
-    progress(68, "STRATEGY MODULES READY");
+    progress(72, "STRATEGY MODULES READY");
   } catch (err) {
     console.error("Interface failed to mount:", err);
-    showFallback();
-    buildUI(null);
     setModule("strategy", "fail", "FAIL");
   }
 
-  if (studio) {
-    const s = studio;
-    progress(78, "CONNECTING TO MARKET DATA");
-    setModule("market", "wait");
-
-    const feed = getFeed("BTCUSDT");
-    let marketOk = false;
-    let liveState = "";
-    let attempts = 0;
-
-    let lastSync = 0;
-    feed.on((snap) => {
-      // Only genuine data counts: live stream, or real REST candles.
-      // Generated demo candles never mark the market as ready.
-      const real =
-        snap.updated > 0 &&
-        snap.candles.length >= 5 &&
-        (snap.state === "live" || snap.state === "historical");
-      if (real && !marketOk) {
-        marketOk = true;
-        liveState = snap.state === "live" ? "LIVE" : "HISTORICAL";
-        setModule("market", "ok", liveState);
-      }
-      const now = Date.now();
-      if (now - lastSync < 1200) return;
-      lastSync = now;
-      s.setCandles(snap.candles);
-    });
-
-    // Keep retrying the real sources for a while before calling it offline.
-    const deadline = Date.now() + 18_000;
-    while (!marketOk && Date.now() < deadline) {
-      await new Promise((resolve) => window.setTimeout(resolve, 3000));
-      if (marketOk || Date.now() >= deadline) break;
-      attempts++;
-      progress(78, `CONNECTING TO MARKET DATA · RETRY ${attempts}`);
-      setModule("market", "wait", `RETRY ${attempts}`);
-      feed.retryNow();
-    }
-
-    if (!marketOk) setModule("market", "fail", "OFFLINE");
-    progress(
-      90,
-      marketOk
-        ? liveState === "LIVE"
-          ? "MARKET DATA LIVE"
-          : "MARKET DATA HISTORICAL"
-        : "MARKET DATA UNAVAILABLE",
+  // The dotted world map shows only outside the hero, so the hero stays unchanged.
+  const hero = document.getElementById("home");
+  if (hero && "IntersectionObserver" in window) {
+    const worldIo = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) document.body.classList.toggle("world-bg-on", entry.intersectionRatio === 0);
+      },
+      { threshold: [0, 0.01] },
     );
+    worldIo.observe(hero);
+  } else {
+    document.body.classList.add("world-bg-on");
   }
 
-  setModule("workstation", "ok");
-  progress(100, "WORKSTATION READY");
   finish();
 }
 

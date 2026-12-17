@@ -23,7 +23,12 @@ import {
   type Timeframe,
 } from "./market";
 import { atr, ema, fmtCompact, fmtPrice, rsi } from "./indicators";
-import type { MonitorId, StudioHandles } from "./scene";
+type MonitorId = "market" | "strategy" | "research";
+type StudioHandles = {
+  monitors: Record<MonitorId, HTMLElement>;
+  reset(): void;
+  setSection(index: number): void;
+};
 import { heroSectionMarkup, mountHero } from "./hero";
 
 /* ------------------------------------------------------------------ */

@@ -18,7 +18,7 @@ Everything else was missing from GitHub.
 ### Local application (the real source)
 
 - **Frontend**: Vite 5.4.8, TypeScript 5.6.2, three.js 0.169.0. Entry `index.html` + `src/main.ts`.
-  - `scene.ts`, `globe.ts`, `global.ts`, `globalData.ts` — 3D trading studio and 3D Earth, financial centres, sessions.
+  - `globe.ts`, `global.ts`, `globalData.ts` — 3D Earth, financial centres, sessions. The old decorative 3D studio background (`scene.ts`) was replaced by a static dotted world map (`public/dotted-world-map.svg`).
   - `historical.ts`, `historicalData.ts` — Historical Economic Earth (World Bank indicators).
   - `ipo.ts`, `ipo.css` — Global IPO Intelligence UI.
   - `ecoIntel.ts`, `eco.css` — Global Economic Intelligence panel and mini block.

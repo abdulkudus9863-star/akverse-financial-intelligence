@@ -39,7 +39,8 @@ GitHub Actions (cron every 10 min)  ──  one job per module, own concurrency 
 | --- | --- |
 | `index.html` | App shell, preloader, navigation |
 | `src/main.ts` | Frontend entry |
-| `src/scene.ts`, `src/globe.ts` | 3D studio and 3D Earth rendering |
+| `src/globe.ts` | Interactive 3D Earth for the Global section |
+| `public/dotted-world-map.svg` | Static dotted world map background outside the hero (no 3D background) |
 | `src/global.ts`, `src/globalData.ts` | Global Earth mode, markets, sessions, centres, news, calendar wiring |
 | `src/historical.ts`, `src/historicalData.ts` | Historical Economic Earth |
 | `src/ipo.ts`, `src/ipo.css` | Global IPO Intelligence |
