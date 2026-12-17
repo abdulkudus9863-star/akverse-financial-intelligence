@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * AKVERSE GLOBAL sync runner.
+ * AKVERSE FINANCIAL INTELLIGENCE sync runner.
  *
  *   node sync/run.mjs --job ipo-calendar            run one job
  *   node sync/run.mjs --job ipo-calendar --dry-run  estimate writes, change nothing

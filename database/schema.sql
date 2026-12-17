@@ -1,4 +1,4 @@
--- AKVERSE GLOBAL — IPO Intelligence D1 schema.
+-- AKVERSE FINANCIAL INTELLIGENCE — IPO Intelligence D1 schema.
 -- This mirrors the CREATE statements in worker.js (IPO_SCHEMA).
 -- It is safe to run again: every statement uses IF NOT EXISTS and nothing is deleted.
 -- Existing production data is never touched. New tables for planned modules

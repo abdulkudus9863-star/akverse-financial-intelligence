@@ -1,7 +1,7 @@
 # Tariff Intelligence
 
-Tariff Intelligence is independent **Section 7** of AKVERSE GLOBAL. It sits
-immediately after **Section 6: AKVERSE GLOBAL** and before **Section 8: About**.
+Tariff Intelligence is independent **Section 7** of AKVERSE FINANCIAL INTELLIGENCE. It sits
+immediately after **Section 6: AKVERSE FINANCIAL INTELLIGENCE** and before **Section 8: About**.
 Its route is `/tariff-intelligence` (the in-page anchor is
 `#tariff-intelligence`).
 
@@ -36,7 +36,7 @@ Tagline: **Explore the Connections Behind Global Trade.**
 
 | Section | Index | ID / route |
 | --- | --- | --- |
-| AKVERSE GLOBAL | 06 | `#global` |
+| AKVERSE FINANCIAL INTELLIGENCE | 06 | `#global` |
 | TARIFF INTELLIGENCE | 07 | `/tariff-intelligence`, `#tariff-intelligence` |
 | About | 08 | `#about` |
 
@@ -140,7 +140,7 @@ Bad input returns HTTP 400. Non-GET returns 405 (existing Worker rule).
 - Automated checks: `npm run typecheck`, `npm test` (47 tests), and
   `npm run build` pass.
 - Existing sections remain in order: Home, Journey, Strategy, Indicators,
-  Market, Journal, AKVERSE Global, Tariff Intelligence, About.
+  Market, Journal, AKVERSE FINANCIAL INTELLIGENCE, Tariff Intelligence, About.
 - Console check showed no Tariff Intelligence errors. Existing Binance
   CORS/451 errors from the market data provider still appear and are unrelated.
 

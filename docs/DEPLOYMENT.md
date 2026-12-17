@@ -46,8 +46,8 @@ missing objects.
 
 ```bash
 npm ci && npm run build
-npx wrangler d1 create akverse-global          # copy the database id into wrangler.toml
-npx wrangler d1 execute akverse-global --file=database/schema.sql --remote
+npx wrangler d1 create akverse-financial-intelligence   # copy the database id into wrangler.toml
+npx wrangler d1 execute akverse-financial-intelligence --file=database/schema.sql --remote
 npx wrangler secret put SYNC_TOKEN
 npx wrangler deploy
 ```

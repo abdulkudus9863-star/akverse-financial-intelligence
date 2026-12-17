@@ -1,9 +1,9 @@
 {
-  "name": "akverse-global",
+  "name": "akverse-financial-intelligence",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "AKVERSE GLOBAL — Global market intelligence platform: 3D Earth, global markets, economic intelligence, historical economic earth, IPO intelligence, news and research.",
+  "description": "AKVERSE FINANCIAL INTELLIGENCE — trading and market research platform: 3D studio, global markets, economic intelligence, historical economic earth, IPO intelligence, tariff intelligence, news and research.",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "tsc --noEmit && vite build",

@@ -4,7 +4,7 @@
 # you decide to migrate. Nothing here touches the live Freebuff site until you
 # run `wrangler deploy` yourself.
 
-name = "akverse-global"
+name = "akverse-financial-intelligence"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 workers_dev = true
@@ -21,7 +21,7 @@ SYNC_MAX_WRITES_PER_RUN = "300"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "akverse-global"
-# Create a database with `wrangler d1 create akverse-global` and paste its id here.
+database_name = "akverse-financial-intelligence"
+# Create a database with `wrangler d1 create akverse-financial-intelligence` and paste its id here.
 # Use a NEW database for migration testing; do not point this at the live Freebuff D1.
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
