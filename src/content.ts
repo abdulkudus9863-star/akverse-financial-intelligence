@@ -15,7 +15,8 @@ export type SectionId =
   | "journal"
   | "about"
   | "global"
-  | "tariff-intelligence";
+  | "tariff-intelligence"
+  | "company-universe";
 
 export const SECTIONS: { id: SectionId; label: string; index: string; title: string; camera: string }[] = [
   { id: "home", label: "Home", index: "00", title: "Trading Studio", camera: "STUDIO" },
@@ -26,8 +27,32 @@ export const SECTIONS: { id: SectionId; label: string; index: string; title: str
   { id: "journal", label: "Journal", index: "05", title: "Research Journal", camera: "ARCHIVE" },
   { id: "global", label: "Global", index: "06", title: "AKVERSE Global", camera: "ORBIT" },
   { id: "tariff-intelligence", label: "Tariff Intelligence", index: "07", title: "Tariff Intelligence", camera: "ORBIT" },
-  { id: "about", label: "About", index: "08", title: "About", camera: "STUDIO" },
+  { id: "company-universe", label: "Company Universe", index: "08", title: "AKVERSE Company Universe", camera: "ORBIT" },
+  { id: "about", label: "About", index: "09", title: "About", camera: "STUDIO" },
 ];
+
+export const COMPANY_UNIVERSE = {
+  name: "AKVERSE COMPANY UNIVERSE",
+  tagline: "The connected intelligence of global business.",
+  intro:
+    "A global corporate intelligence ecosystem for company search, corporate relationships, financial research, subsidiaries, ownership analysis and AI-assisted research.",
+  note:
+    "The Company Universe workspace is not live yet. No company records, relationship graphs, filings, watchlists or AI answers are shown until the data sources and workspace are connected.",
+  features: [
+    { title: "Global Company Discovery", desc: "Search and browse companies across markets and regions." },
+    { title: "Detailed Company Profiles", desc: "One structured view of a company's business, leadership and financial position." },
+    { title: "Corporate Relationship Graph", desc: "Explore how companies connect through ownership, supply and partnerships." },
+    { title: "Ownership & Subsidiary Explorer", desc: "Trace parent companies, subsidiaries and ownership layers." },
+    { title: "Global Company & Industry Explorer", desc: "Compare industries, sectors and regional footprints." },
+    { title: "Financial Intelligence & Comparison", desc: "Review reported financials and compare companies side by side." },
+    { title: "Document & Filing Intelligence", desc: "Search annual reports, filings and official disclosures." },
+    { title: "Corporate Events Timeline", desc: "Follow results, deals, leadership changes and other events." },
+    { title: "AI Research Assistant", desc: "Ask company questions and receive answers with cited sources." },
+    { title: "Advanced AI Analyst", desc: "Build deeper comparisons and research reports with citations." },
+    { title: "Private Research Workspace", desc: "Save notes, sources and company lists in one private place." },
+    { title: "Company Watchlists & Alerts", desc: "Track selected companies and receive change alerts." },
+  ],
+};
 
 export const HERO = {
   title: ["AKVERSE", "TRADING"],

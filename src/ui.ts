@@ -1,5 +1,6 @@
 import {
   ABOUT,
+  COMPANY_UNIVERSE,
   FOOTER_NOTE,
   INDICATORS,
   JOURNEY,
@@ -1489,12 +1490,46 @@ function journalSection(): string {
   </section>`;
 }
 
-function aboutSection(): string {
+function companyUniverseSection(): string {
   return `
-  <section class="section" id="about" data-idx="8" aria-labelledby="about-title">
+  <section class="section" id="company-universe" data-idx="8" aria-labelledby="company-universe-title">
     <div class="section-inner">
       <div class="panel">
-        <div class="eyebrow">08 / About</div>
+        <div class="cu-head">
+          <div>
+            <div class="eyebrow">08 / AKVERSE Company Universe</div>
+            <h2 class="section-title" id="company-universe-title">The connected intelligence of <em>global business.</em></h2>
+            <p class="lede">${esc(COMPANY_UNIVERSE.intro)}</p>
+          </div>
+          <div class="cu-status">
+            <span class="label">Workspace status</span>
+            <span class="tag green">COMING SOON</span>
+            <span class="tag amber">IN DEVELOPMENT</span>
+          </div>
+        </div>
+        <div class="cu-features">
+          ${COMPANY_UNIVERSE.features
+            .map(
+              (f, i) => `
+            <div class="cu-feature">
+              <span class="cu-num">${String(i + 1).padStart(2, "0")}</span>
+              <div><b>${esc(f.title)}</b><p>${esc(f.desc)}</p></div>
+            </div>`,
+            )
+            .join("")}
+        </div>
+        <div class="cu-note"><span class="label">Coming soon</span><span>${esc(COMPANY_UNIVERSE.note)}</span></div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function aboutSection(): string {
+  return `
+  <section class="section" id="about" data-idx="9" aria-labelledby="about-title">
+    <div class="section-inner">
+      <div class="panel">
+        <div class="eyebrow">09 / About</div>
         <div class="about-wrap">
           <div>
             <h2 class="section-title" id="about-title">${ABOUT.heading.replace("CHARTS.", "<em>CHARTS.</em>")}</h2>
@@ -1718,6 +1753,7 @@ export function buildUI(studio: StudioHandles | null): void {
     journalSection(),
     globalSectionMarkup(),
     tariffIntelligenceMarkup(),
+    companyUniverseSection(),
     aboutSection(),
   ].join("");
 
@@ -1749,6 +1785,7 @@ export function buildUI(studio: StudioHandles | null): void {
       <a class="nav-link" href="#global" data-nav="global">Research <span class="nav-caret" aria-hidden="true"></span></a>
       <div class="nav-sub" aria-label="Research sections">
         <a href="#global">AKVERSE Global</a>
+        <a href="#company-universe">Company Universe</a>
         <a href="#journal">Research Journal</a>
         <a href="#global">News &amp; Economic Calendar</a>
       </div>
@@ -1807,7 +1844,7 @@ export function buildUI(studio: StudioHandles | null): void {
   const links = qsa(nav, "[data-nav]");
   const hud = document.getElementById("hud");
   const setActive = (id: string) => {
-    const topNavId = id === "indicators" ? "strategy" : id === "journal" ? "global" : id === "tariff-intelligence" ? "market" : id;
+    const topNavId = id === "indicators" ? "strategy" : id === "journal" || id === "company-universe" ? "global" : id === "tariff-intelligence" ? "market" : id;
     links.forEach((a) => a.classList.toggle("active", a.getAttribute("data-nav") === topNavId));
     const index = SECTIONS.findIndex((s) => s.id === id);
     if (index >= 0) {
@@ -2321,6 +2358,7 @@ function setupMobileNav(nav: HTMLElement, toggle: HTMLElement | null, scrim: HTM
     market: "markets",
     journal: "more",
     "tariff-intelligence": "more",
+    "company-universe": "more",
     about: "more",
   };
   const io = new IntersectionObserver(
