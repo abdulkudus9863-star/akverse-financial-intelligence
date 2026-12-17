@@ -232,27 +232,6 @@ body.is-hero-view #world-bg { visibility: hidden !important; }
   :root { --sec-top: 72px; --sec-bottom: 68px; }
 }
 
-/* ---------- company universe (coming soon) ---------- */
-.cu-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px; align-items: start; }
-.cu-status { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding-top: 4px; }
-.cu-status .tag { white-space: nowrap; }
-.cu-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 30px; margin-top: 30px; border-top: 1px solid var(--line); }
-.cu-feature { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; padding: 16px 0; border-bottom: 1px solid var(--line); }
-.cu-num { font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; color: var(--green); padding-top: 3px; }
-.cu-feature b { display: block; font-family: var(--head); font-size: 14px; font-weight: 500; color: #fff; margin-bottom: 4px; }
-.cu-feature p { font-size: 12px; line-height: 1.65; color: var(--muted); }
-.cu-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-top: 22px; padding: 12px 14px; border: 1px solid var(--line); background: rgba(8, 10, 11, 0.6); font-size: 12px; line-height: 1.65; color: var(--silver); }
-.cu-note .label { color: var(--green); }
-@media (max-width: 900px) {
-  .cu-head { grid-template-columns: 1fr; gap: 14px; }
-  .cu-status { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .cu-status .label { flex: 1 1 100%; }
-  .cu-features { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
-}
-@media (max-width: 560px) {
-  .cu-features { grid-template-columns: 1fr; gap: 0; }
-  .cu-feature { padding: 13px 0; }
-}
 /* ---------- calm section reveal ---------- */
 [data-reveal] .section-inner {
   opacity: 0;

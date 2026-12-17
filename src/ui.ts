@@ -1,6 +1,5 @@
 import {
   ABOUT,
-  COMPANY_UNIVERSE,
   FOOTER_NOTE,
   INDICATORS,
   JOURNEY,
@@ -15,6 +14,7 @@ import {
 import { MarketChart, type SubPanel } from "./chart";
 import { globalSectionMarkup, mountGlobalSection } from "./global";
 import { tariffIntelligenceMarkup, mountTariffIntelligence } from "./tariff";
+import { companyUniverseMarkup, mountCompanyUniverse } from "./companyUniverse";
 import {
   getFeed,
   STATE_LABEL,
@@ -1491,37 +1491,7 @@ function journalSection(): string {
 }
 
 function companyUniverseSection(): string {
-  return `
-  <section class="section" id="company-universe" data-idx="8" aria-labelledby="company-universe-title">
-    <div class="section-inner">
-      <div class="panel">
-        <div class="cu-head">
-          <div>
-            <div class="eyebrow">08 / AKVERSE Company Universe</div>
-            <h2 class="section-title" id="company-universe-title">The connected intelligence of <em>global business.</em></h2>
-            <p class="lede">${esc(COMPANY_UNIVERSE.intro)}</p>
-          </div>
-          <div class="cu-status">
-            <span class="label">Workspace status</span>
-            <span class="tag green">COMING SOON</span>
-            <span class="tag amber">IN DEVELOPMENT</span>
-          </div>
-        </div>
-        <div class="cu-features">
-          ${COMPANY_UNIVERSE.features
-            .map(
-              (f, i) => `
-            <div class="cu-feature">
-              <span class="cu-num">${String(i + 1).padStart(2, "0")}</span>
-              <div><b>${esc(f.title)}</b><p>${esc(f.desc)}</p></div>
-            </div>`,
-            )
-            .join("")}
-        </div>
-        <div class="cu-note"><span class="label">Coming soon</span><span>${esc(COMPANY_UNIVERSE.note)}</span></div>
-      </div>
-    </div>
-  </section>`;
+  return companyUniverseMarkup();
 }
 
 function aboutSection(): string {
@@ -1760,6 +1730,7 @@ export function buildUI(studio: StudioHandles | null): void {
   mountHero(sectionsHost);
   mountGlobalSection(sectionsHost);
   mountTariffIntelligence(sectionsHost);
+  mountCompanyUniverse(sectionsHost);
 
   const footer = document.createElement("footer");
   footer.className = "site-foot";
