@@ -274,34 +274,33 @@ export function tariffIntelligenceMarkup(): string {
 
           <div class="tf-loading" data-loading>LOADING WORLD MAP AND TRADE DATA…</div>
           <div class="tf-tooltip" data-tooltip hidden></div>
+        </div>
 
+        <div class="tf-mapbar">
           <div class="tf-legend" data-legend></div>
-
           <div class="tf-map-controls" role="group" aria-label="Map zoom controls">
             <button type="button" data-zoom-in aria-label="Zoom in">+</button>
             <button type="button" data-zoom-out aria-label="Zoom out">−</button>
             <button type="button" data-reset-view aria-label="Reset to global view">RESET</button>
           </div>
+        </div>
+        <div class="tf-statusbar" data-statusbar><span>CONNECTING TO SOURCES…</span></div>
+      </div>
 
-          <div class="tf-statusbar" data-statusbar><span>CONNECTING TO SOURCES…</span></div>
-
-          <aside class="tf-panel" data-panel aria-live="polite">
-            <div class="tf-panel-empty">
-              <b>SELECT A COUNTRY</b>
-              <p>Click a country on the map, or search above. The map shows imports, exports, tariffs and trade agreements from public sources.</p>
-              <p class="tf-muted">The map is the main view. Countries without tariff or trade observations show an honest unavailable state.</p>
-            </div>
-          </aside>
-          <button class="tf-sheet-close" type="button" data-sheet-close hidden aria-label="Close country panel">CLOSE ×</button>
-          <div class="tf-stage-scrim" data-sheet-scrim hidden></div>
-
-          <div class="tf-drawer" data-drawer hidden>
-            <div class="tf-drawer-head">
-              <div data-drawer-title></div>
-              <button class="tf-tool" type="button" data-close-drawer aria-label="Close panel">CLOSE ×</button>
-            </div>
-            <div class="tf-drawer-body" data-drawer-body></div>
+      <div class="tf-info-wrap" data-info>
+        <aside class="tf-panel" data-panel aria-live="polite">
+          <div class="tf-panel-empty">
+            <b>SELECT A COUNTRY</b>
+            <p>Click a country on the map, or search above. The map shows imports, exports, tariffs and trade agreements from public sources.</p>
+            <p class="tf-muted">The selected country profile, trade routes and tariff details appear here, below the map. Countries without tariff or trade observations show an honest unavailable state.</p>
           </div>
+        </aside>
+        <div class="tf-drawer" data-drawer hidden aria-live="polite">
+          <div class="tf-drawer-head">
+            <div data-drawer-title></div>
+            <button class="tf-tool" type="button" data-close-drawer aria-label="Close panel">CLOSE ×</button>
+          </div>
+          <div class="tf-drawer-body" data-drawer-body></div>
         </div>
       </div>
       <p class="tf-footnote">TARIFF INTELLIGENCE · Map-first global trade atlas. Real observations only. A scenario in the Tariff Impact Lab is not a forecast. Nothing here is trade, legal or investment advice.</p>
@@ -338,8 +337,6 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
   const filterPartner = $<HTMLSelectElement>("[data-filter-partner]");
   const filterMin = $<HTMLSelectElement>("[data-filter-min]");
   const labelsToggle = $<HTMLInputElement>("[data-toggle-labels]");
-  const sheetClose = $<HTMLButtonElement>("[data-sheet-close]");
-  const sheetScrim = $<HTMLElement>("[data-sheet-scrim]");
   const drawer = $<HTMLElement>("[data-drawer]");
   const drawerTitle = $<HTMLElement>("[data-drawer-title]");
   const drawerBody = $<HTMLElement>("[data-drawer-body]");
@@ -644,8 +641,8 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
   function panelShell(inner: string, kicker: string, title: string, showClose = true): string {
     return `<div class="tf-panel-head">
       <div><div class="tf-kicker">${esc(kicker)}</div><h3>${title}</h3></div>
-      ${showClose ? `<button class="tf-icon-btn" type="button" data-close-panel aria-label="Close panel">×</button>` : ""}
-    </div>${inner}`;
+      ${showClose ? `<button class="tf-tool tf-clear-btn" type="button" data-close-panel aria-label="Clear selected country">CLEAR ×</button>` : ""}
+    </div><div class="tf-panel-body">${inner}</div>`;
   }
 
   function emptyPanel(): string {
@@ -979,22 +976,9 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
     countryError = "";
     refreshPartnerFilter();
     if (opts.focus) focusIso(iso3);
-    if (window.innerWidth <= 820) showSheet();
     renderPanel();
     renderAllMap();
     void loadCountry(iso3);
-  }
-
-  function showSheet(): void {
-    panel.classList.add("is-open");
-    if (sheetClose) sheetClose.hidden = false;
-    if (sheetScrim) sheetScrim.hidden = false;
-  }
-
-  function hideSheet(): void {
-    panel.classList.remove("is-open");
-    if (sheetClose) sheetClose.hidden = true;
-    if (sheetScrim) sheetScrim.hidden = true;
   }
 
   function modeChange(next: TariffMode): void {
@@ -1011,7 +995,6 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
       compareArmed = true;
       panelKind = "compare";
       renderPanel();
-      if (window.innerWidth <= 820) showSheet();
     }
     refreshPartnerFilter();
     syncModeButtons();
@@ -1037,15 +1020,19 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
     if (!all.has(current)) partnerFilter = "";
   }
 
+  function revealDrawer(): void {
+    requestAnimationFrame(() => drawer.scrollIntoView({ block: "start" }));
+  }
+
   function setDrawer(kind: DrawerKind): void {
     drawerKind = kind;
     if (!kind) {
       drawer.hidden = true;
       return;
     }
-    hideSheet();
     drawer.hidden = false;
     renderDrawer();
+    revealDrawer();
   }
 
   function closeDrawer(): void {
@@ -1062,7 +1049,6 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
 
   function openProductDrawer(preset?: { importer?: string; origin?: string; hs?: string }): void {
     drawerKind = "product";
-    hideSheet();
     drawer.hidden = false;
     const importer = preset?.importer || selected || "IND";
     const origin = preset?.origin || (importer === "IND" ? "USA" : "IND");
@@ -1081,6 +1067,7 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
         <div class="tf-actions tf-field-wide"><button class="tf-btn primary" type="submit">SEARCH PRODUCT TARIFF</button><button class="tf-btn" type="button" data-product-example="851713">SMARTPHONES</button><button class="tf-btn" type="button" data-product-example="100630">RICE</button><button class="tf-btn" type="button" data-product-example="270900">CRUDE OIL</button><button class="tf-btn" type="button" data-product-example="720851">STEEL</button><button class="tf-btn" type="button" data-product-example="870323">AUTOMOBILES</button></div>
       </form>
       <div class="tf-product-results" data-product-results>${productResult ? productResultHtml(productResult) : productError ? `<div class="tf-banner warn">${esc(productError)}</div>` : `<div class="tf-hint">Pick an importing country, an origin country and a product or HS code. Product suggestions: ${HS_PRODUCTS.slice(0, 8).map((p) => `${esc(p.name)} (${esc(p.hs)})`).join(", ")}.</div>`}</div>`;
+    revealDrawer();
   }
 
   function productResultHtml(d: ProductResponse): string {
@@ -1114,7 +1101,6 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
 
   function openImpactDrawer(preset?: { exporter?: string; importer?: string }): void {
     drawerKind = "impact";
-    hideSheet();
     drawer.hidden = false;
     const exporter = preset?.exporter || selected || "IND";
     const importer = preset?.importer || (exporter === "IND" ? "USA" : "IND");
@@ -1136,6 +1122,7 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
       </form>
       <p class="tf-source" data-impact-baseline>${esc(impactBaselineSource)}</p>
       <div class="tf-impact-results" data-impact-results>${impactResult ? impactResultHtml(impactResult, impactError) : impactError ? `<div class="tf-banner warn">${esc(impactError)}</div>` : ""}</div>`;
+    revealDrawer();
   }
 
   function impactResultHtml(r: ReturnType<typeof dutyScenario>, err = ""): string {
@@ -1338,7 +1325,6 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
       countryData = null;
       bilateralData = null;
       panelKind = "country";
-      hideSheet();
       renderPanel();
       renderAllMap();
       return;
@@ -1427,7 +1413,7 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
       } else if (action === "profile") {
         panelKind = "country";
         renderPanel();
-        panel.scrollTo({ top: 0, behavior: "smooth" });
+        panel.scrollIntoView({ block: "start" });
       } else if (action === "retry") {
         void loadCountry(selected);
       }
@@ -1530,9 +1516,6 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
   );
   $<HTMLButtonElement>("[data-zoom-in]")?.addEventListener("click", () => zoomAt(1.5));
   $<HTMLButtonElement>("[data-zoom-out]")?.addEventListener("click", () => zoomAt(1 / 1.5));
-
-  sheetClose?.addEventListener("click", hideSheet);
-  sheetScrim?.addEventListener("click", hideSheet);
 
   $$<HTMLButtonElement>("[data-open-drawer]").forEach((btn) =>
     btn.addEventListener("click", () => {
@@ -1781,10 +1764,7 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
   const onKeyDown = (ev: KeyboardEvent) => {
     if (ev.key === "Escape") {
       if (!drawer.hidden) closeDrawer();
-      else {
-        searchResults.hidden = true;
-        hideSheet();
-      }
+      else searchResults.hidden = true;
     }
     if (ev.key === "/" && document.activeElement !== searchInput && !(document.activeElement as HTMLElement)?.closest(".tf-form")) {
       ev.preventDefault();
@@ -1814,12 +1794,6 @@ export function mountTariffIntelligence(root: ParentNode): () => void {
       const fromQuery = (params.get("country") || "").toUpperCase();
       const initial = countriesMeta[fromQuery] ? fromQuery : "IND";
       if (countriesMeta[initial]) selectCountry(initial);
-      if (window.innerWidth <= 820) {
-        /* keep the country sheet closed until the user selects a country */
-        panel.classList.remove("is-open");
-        if (sheetClose) sheetClose.hidden = true;
-        if (sheetScrim) sheetScrim.hidden = true;
-      }
     } catch (err) {
       if (disposed) return;
       if (loading) {

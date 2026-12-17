@@ -1,6 +1,6 @@
 /* ============================================================
    TARIFF INTELLIGENCE — Section 7
-   Full-screen 2D trade map, country panel, compact floating controls
+   Full-width 2D trade map, with in-flow country and tariff information below
    ============================================================ */
 
 #sections .tariff-shell { pointer-events: auto; }
@@ -181,8 +181,9 @@
 
 .tf-stage {
   position: relative;
-  height: clamp(560px, 74vh, 840px);
-  min-height: 520px;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  height: auto;
   background: #050505;
   overflow: hidden;
 }
@@ -212,6 +213,7 @@
   transition: opacity 0.2s;
 }
 .tf-route-hit { pointer-events: stroke; cursor: pointer; }
+[data-routes] circle { pointer-events: none; }
 .tf-label {
   font-family: var(--mono);
   font-size: 8.5px;
@@ -257,17 +259,22 @@
 .tf-tooltip span { font-family: var(--mono); font-size: 8.5px; color: var(--silver); }
 .tf-tooltip i { font-style: normal; font-family: var(--mono); font-size: 7.5px; letter-spacing: 0.08em; color: var(--green); margin-top: 2px; }
 
-.tf-legend {
-  position: absolute;
-  left: 12px;
-  bottom: 46px;
-  z-index: 13;
-  max-width: min(330px, calc(100% - 120px));
-  background: rgba(6, 9, 10, 0.9);
-  border: 1px solid var(--line);
+.tf-mapbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
   padding: 8px 10px;
-  backdrop-filter: blur(8px);
-  pointer-events: none;
+  background: rgba(6, 9, 10, 0.96);
+  border-top: 1px solid var(--line);
+}
+.tf-legend {
+  position: static;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  pointer-events: auto;
 }
 .tf-legend-title { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.12em; color: #fff; }
 .tf-legend-sub { font-family: var(--mono); font-size: 8px; color: #7f8a85; margin-top: 3px; }
@@ -282,11 +289,9 @@
 .tf-key-selected { height: 8px; border: 1px solid #00e676; background: rgba(0, 230, 118, 0.38); width: 10px; }
 
 .tf-map-controls {
-  position: absolute;
-  right: 12px;
-  bottom: 46px;
-  z-index: 14;
-  display: grid;
+  position: static;
+  flex: 0 0 auto;
+  display: flex;
   gap: 4px;
 }
 .tf-map-controls button {
@@ -299,15 +304,11 @@
   font-size: 10px;
   border-radius: 2px;
 }
-.tf-map-controls button:last-child { font-size: 7px; letter-spacing: 0.06em; }
+.tf-map-controls button:last-child { width: auto; padding: 0 8px; font-size: 7px; letter-spacing: 0.06em; }
 .tf-map-controls button:hover { color: #fff; border-color: rgba(0, 230, 118, 0.55); }
 
 .tf-statusbar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 13;
+  position: static;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
@@ -321,24 +322,32 @@
 }
 .tf-warn { color: #ffb74d; }
 
-/* ---------- right-side country / bilateral panel ---------- */
-.tf-panel {
-  position: absolute;
-  z-index: 16;
-  top: 10px;
-  right: 10px;
-  bottom: 42px;
-  width: min(376px, calc(100% - 20px));
-  background: rgba(7, 10, 11, 0.965);
+/* ---------- dedicated in-flow information section below the map ---------- */
+.tf-info-wrap {
+  margin-top: 14px;
+  padding: clamp(12px, 1.5vw, 20px);
+  background: rgba(7, 10, 11, 0.92);
   border: 1px solid var(--line-strong);
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.62);
-  overflow-y: auto;
-  padding: 12px;
-  scrollbar-width: thin;
-  scrollbar-color: #1d2a25 transparent;
-  backdrop-filter: blur(10px);
+  border-radius: 3px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.tf-panel {
+  position: static;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+  scroll-margin-top: 90px;
 }
 .tf-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+.tf-clear-btn { flex: 0 0 auto; }
+.tf-panel-body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.tf-panel-body > * { min-width: 0; }
 .tf-kicker { font-family: var(--mono); font-size: 8px; letter-spacing: 0.16em; color: var(--green); }
 .tf-panel-head h3 { font-family: var(--head); font-size: 19px; font-weight: 500; color: #fff; margin-top: 3px; line-height: 1.15; }
 .tf-panel-empty { padding: 16px 4px; display: grid; gap: 10px; }
@@ -433,23 +442,18 @@
 .tf-tariff-line b { font-family: var(--mono); font-size: 11px; color: var(--green); }
 .tf-tariff-line > i { font-style: normal; font-family: var(--mono); font-size: 7px; color: #6b7772; flex-basis: 100%; }
 
-.tf-sheet-close { display: none; }
-.tf-stage-scrim { display: none; }
-
-/* ---------- drawer (product, policy, impact, agreements, sources) ---------- */
+/* ---------- in-flow drawer (product, policy, impact, agreements, sources) ---------- */
 .tf-drawer {
-  position: absolute;
-  z-index: 22;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  width: min(560px, 96%);
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-width: 0;
   background: rgba(6, 9, 10, 0.985);
-  border-right: 1px solid var(--line-strong);
-  box-shadow: 24px 0 70px rgba(0, 0, 0, 0.66);
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
   display: flex;
   flex-direction: column;
-  backdrop-filter: blur(10px);
+  scroll-margin-top: 90px;
 }
 .tf-drawer[hidden] { display: none; }
 .tf-drawer-head {
@@ -465,7 +469,7 @@
   color: #fff;
   flex: 0 0 auto;
 }
-.tf-drawer-body { padding: 12px; overflow-y: auto; flex: 1; scrollbar-width: thin; scrollbar-color: #1d2a25 transparent; }
+.tf-drawer-body { padding: 12px; overflow: visible; flex: 1; min-width: 0; }
 .tf-copy { font-size: 12px; line-height: 1.7; color: var(--silver); margin-bottom: 10px; }
 .tf-copy a { color: var(--green); }
 .tf-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
@@ -507,9 +511,20 @@
 .tf-footnote { font-family: var(--mono); font-size: 7.5px; letter-spacing: 0.05em; color: #5c6762; line-height: 1.6; margin-top: 8px; }
 
 /* ---------- responsive ---------- */
-@media (min-width: 821px) {
-  .tf-map-controls { right: calc(min(376px, calc(100% - 20px)) + 22px); }
-  .tf-legend { max-width: min(330px, calc(100% - 452px)); }
+@media (min-width: 900px) {
+  .tf-panel-body { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 24px; align-items: start; }
+  .tf-panel-body > .tf-identity,
+  .tf-panel-body > .tf-country-sub,
+  .tf-panel-body > .tf-banner,
+  .tf-panel-body > .tf-copy,
+  .tf-panel-body > .tf-search-panel,
+  .tf-panel-body > .tf-actions { grid-column: 1 / -1; }
+  .tf-panel-body > .tf-section { margin-top: 0; padding-top: 12px; }
+  .tf-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1200px) {
+  .tf-tariff-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
 @media (max-width: 1100px) {
@@ -534,80 +549,40 @@
   .tf-filter-toggle { grid-column: auto; justify-self: stretch; }
   .tf-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .tf-filters .tf-field { min-width: 0; }
-  .tf-stage { height: clamp(360px, 54vh, 480px); min-height: 360px; max-height: 480px; }
-  .tf-legend { left: 8px; bottom: 42px; max-width: calc(100% - 66px); padding: 6px 8px; }
-  .tf-map-controls { right: 8px; bottom: 44px; }
-  .tf-map-controls button { width: 32px; height: 30px; }
-  .tf-panel {
-    position: absolute;
-    top: auto;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100%;
-    max-height: 76%;
-    border-left: 0;
-    border-right: 0;
-    border-bottom: 0;
-    transform: translateY(104%);
-    transition: transform 0.3s var(--ease);
-    z-index: 28;
-    padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
-  }
-  .tf-panel.is-open { transform: translateY(0); }
-  .tf-sheet-close {
-    display: block;
-    position: absolute;
-    z-index: 30;
-    right: 10px;
-    top: 10px;
-    padding: 7px 10px;
-    background: #080b0c;
-    border: 1px solid var(--line-strong);
-    color: #fff;
-    font-family: var(--mono);
-    font-size: 8.5px;
-  }
-  .tf-sheet-close[hidden] { display: none; }
-  .tf-stage-scrim:not([hidden]) {
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: 27;
-    background: rgba(0, 0, 0, 0.5);
-  }
-  .tf-drawer {
-    position: absolute;
-    top: auto;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100%;
-    height: 82%;
-    border-right: 0;
-    border-top: 1px solid var(--line-strong);
-    box-shadow: 0 -24px 60px rgba(0, 0, 0, 0.65);
-  }
+  .tf-mode { min-height: 38px; padding: 8px 10px; font-size: 9px; }
+  .tf-field select, .tf-field input, .tf-search input { min-height: 42px; font-size: 12px; }
+  .tf-tool, .tf-btn { min-height: 40px; padding: 9px 11px; font-size: 9px; }
+  .tf-clear-btn { min-height: 36px; }
+  .tf-mapbar { flex-direction: column; align-items: stretch; gap: 7px; padding: 8px; }
+  .tf-map-controls { justify-content: flex-end; }
+  .tf-map-controls button { width: 44px; height: 40px; font-size: 14px; }
+  .tf-map-controls button:last-child { width: auto; padding: 0 12px; font-size: 8px; }
+  .tf-statusbar { font-size: 7px; padding: 5px 8px; gap: 2px 8px; }
+  .tf-info-wrap { margin-top: 10px; padding: 12px 10px; }
+  .tf-drawer { border-top: 1px solid var(--line-strong); }
   .tf-form { grid-template-columns: 1fr; }
   .tf-field-wide { grid-column: auto; }
   .tf-dl > div, .tf-dl.compact > div { grid-template-columns: 1fr; gap: 2px; }
   .tf-impact-grid { grid-template-columns: 1fr; }
   .tf-section-title { flex-wrap: wrap; }
   .tf-section-title span { text-align: left; }
-  .tf-statusbar { font-size: 7px; padding: 5px 8px; gap: 2px 8px; max-height: 40px; overflow: hidden; }
   .tf-country-name { font-size: 18px; }
   .tf-result-head { flex-wrap: wrap; }
+  .tf-toolbar-row, .tf-filters, .tf-info-wrap, .tf-panel, .tf-panel-body, .tf-drawer, .tf-form .tf-field, .tf-form .tf-actions { min-width: 0; }
 }
 
 @media (max-width: 480px) {
   .tf-toolbar-row { grid-template-columns: 1fr 1fr; }
-  .tf-stage { height: clamp(320px, 50vh, 420px); min-height: 320px; }
+  .tf-filters { grid-template-columns: 1fr; }
   .tf-legend-note, .tf-legend-src { font-size: 7px; }
   .tf-kpis { grid-template-columns: 1fr; }
   .tf-tariff-grid { grid-template-columns: 1fr; }
-  .tf-tool { padding: 7px 8px; font-size: 8px; }
+  .tf-tool { padding: 8px 9px; font-size: 8px; }
+  .tf-mode { padding: 7px 9px; font-size: 8.5px; }
+  .tf-info-wrap { padding: 10px 8px; }
+  .tf-panel-head { flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tf-country, .tf-panel, .tf-tool, .tf-btn { transition: none; }
+  .tf-country, .tf-tool, .tf-btn { transition: none; }
 }

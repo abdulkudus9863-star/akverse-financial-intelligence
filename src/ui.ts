@@ -1,7 +1,6 @@
 import {
   ABOUT,
   FOOTER_NOTE,
-  HERO,
   INDICATORS,
   JOURNEY,
   JOURNAL,
@@ -25,6 +24,7 @@ import {
 } from "./market";
 import { atr, ema, fmtCompact, fmtPrice, rsi } from "./indicators";
 import type { MonitorId, StudioHandles } from "./scene";
+import { heroSectionMarkup, mountHero } from "./hero";
 
 /* ------------------------------------------------------------------ */
 /* small helpers                                                       */
@@ -1271,33 +1271,6 @@ function openInspection(id: MonitorId): void {
 /* section markup                                                      */
 /* ------------------------------------------------------------------ */
 
-function homeSection(): string {
-  return `
-  <section class="section" id="home" data-idx="0" aria-labelledby="home-title">
-    <div class="section-inner">
-      <div class="col">
-        <div class="eyebrow">Independent trading &amp; strategy research</div>
-        <h1 class="hero-title" id="home-title"><span>${HERO.title[0]}</span><span class="l2">${HERO.title[1]}</span></h1>
-        <div class="hero-tag">${HERO.lines[0]}<br />${HERO.lines[1]}</div>
-        <p class="hero-copy">“${HERO.quote}”</p>
-        <div class="hero-actions">
-          <a class="btn access-btn" href="https://akdeeper.freebuff.app/dashboard">GET ACCESS <span class="arrow" aria-hidden="true">↗</span></a>
-          <a class="btn primary" href="#journey">Explore my journey <span aria-hidden="true">→</span></a>
-          <a class="btn" href="#strategy">Enter strategy lab</a>
-        </div>
-        <div class="meta-row">
-          <span class="tag green">3D workstation</span>
-          <span class="tag">Live market data</span>
-          <span class="tag">Strategy engineering</span>
-          <span class="tag">Quant research</span>
-        </div>
-        <p class="hero-hint">Tap a monitor screen to open its workspace</p>
-      </div>
-    </div>
-    <div class="scroll-indicator" aria-hidden="true"><span>Scroll</span><i></i></div>
-  </section>`;
-}
-
 function journeySection(): string {
   return `
   <section class="section" id="journey" data-idx="1" aria-labelledby="journey-title">
@@ -1732,7 +1705,7 @@ export function buildUI(studio: StudioHandles | null): void {
   if (!sectionsHost || !nav) return;
 
   sectionsHost.innerHTML = [
-    homeSection(),
+    heroSectionMarkup(),
     journeySection(),
     strategySection(),
     indicatorsSection(),
@@ -1743,6 +1716,7 @@ export function buildUI(studio: StudioHandles | null): void {
     aboutSection(),
   ].join("");
 
+  mountHero(sectionsHost);
   mountGlobalSection(sectionsHost);
   mountTariffIntelligence(sectionsHost);
 
@@ -1756,14 +1730,37 @@ export function buildUI(studio: StudioHandles | null): void {
     </div>`;
   sectionsHost.appendChild(footer);
 
-  nav.innerHTML =
-    SECTIONS.map((s) => {
-      if (s.id === "tariff-intelligence") {
-        return `<a href="/tariff-intelligence" data-nav="${s.id}" data-route="/tariff-intelligence">${esc(s.label)}</a>`;
-      }
-      return `<a href="#${s.id}" data-nav="${s.id}">${esc(s.label)}</a>`;
-    }).join("") +
-    `<a class="access" href="https://akdeeper.freebuff.app/dashboard">GET ACCESS <span aria-hidden="true">↗</span></a>`;
+  nav.innerHTML = `
+    <div class="nav-item"><a class="nav-link" href="#home" data-nav="home">Home</a></div>
+    <div class="nav-item">
+      <a class="nav-link" href="#market" data-nav="market">Markets <span class="nav-caret" aria-hidden="true"></span></a>
+      <div class="nav-sub" aria-label="Markets sections">
+        <a href="#market">Market Studio</a>
+        <a href="#global">AKVERSE Global</a>
+        <a href="/tariff-intelligence" data-route="/tariff-intelligence">Tariff Intelligence</a>
+      </div>
+    </div>
+    <div class="nav-item">
+      <a class="nav-link" href="#global" data-nav="global">Research <span class="nav-caret" aria-hidden="true"></span></a>
+      <div class="nav-sub" aria-label="Research sections">
+        <a href="#global">AKVERSE Global</a>
+        <a href="#journal">Research Journal</a>
+        <a href="#global">News &amp; Economic Calendar</a>
+      </div>
+    </div>
+    <div class="nav-item">
+      <a class="nav-link" href="#strategy" data-nav="strategy">Tools <span class="nav-caret" aria-hidden="true"></span></a>
+      <div class="nav-sub" aria-label="Tools sections">
+        <a href="#strategy">Strategy Lab</a>
+        <a href="#indicators">Indicators</a>
+        <a href="#market">Trading Lab</a>
+      </div>
+    </div>
+    <div class="nav-item"><a class="nav-link" href="#journey" data-nav="journey">Portfolio</a></div>
+    <div class="nav-item"><a class="nav-link" href="#about" data-nav="about">About</a></div>
+    <a class="nav-link nav-mobile-only nav-launch" href="#market">Launch Studio <span aria-hidden="true">→</span></a>
+    <a class="nav-link nav-mobile-only nav-access" href="https://akdeeper.freebuff.app/dashboard">Get Access <span aria-hidden="true">↗</span></a>
+    <div class="nav-mobile-only nav-meta">AKVERSE TRADING · BEYOND THE CHARTS. BUILDING THE EDGE.</div>`;
 
   // mobile drawer
   const toggle = document.getElementById("nav-toggle");
@@ -1805,7 +1802,8 @@ export function buildUI(studio: StudioHandles | null): void {
   const links = qsa(nav, "[data-nav]");
   const hud = document.getElementById("hud");
   const setActive = (id: string) => {
-    links.forEach((a) => a.classList.toggle("active", a.getAttribute("data-nav") === id));
+    const topNavId = id === "indicators" ? "strategy" : id === "journal" ? "global" : id === "tariff-intelligence" ? "market" : id;
+    links.forEach((a) => a.classList.toggle("active", a.getAttribute("data-nav") === topNavId));
     const index = SECTIONS.findIndex((s) => s.id === id);
     if (index >= 0) {
       // Tariff Intelligence reuses the Global camera zone; About keeps its original zone.
@@ -1855,6 +1853,16 @@ export function buildUI(studio: StudioHandles | null): void {
       document.getElementById("tariff-intelligence")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
+  nav.querySelectorAll<HTMLAnchorElement>(".nav-sub a, .nav-launch, .nav-access").forEach((a) => {
+    a.addEventListener("click", () => closeNav());
+  });
+  nav.querySelectorAll<HTMLAnchorElement>('[data-route="/tariff-intelligence"]').forEach((a) => {
+    a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      closeNav();
+      goTariffRoute(true);
+    });
+  });
   links.forEach((a) =>
     a.addEventListener("click", (ev) => {
       const navId = a.getAttribute("data-nav") || "";

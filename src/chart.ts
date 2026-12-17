@@ -5,6 +5,8 @@ export type SubPanel = "none" | "rsi" | "macd" | "atr";
 
 export interface ChartOpts {
   mini?: boolean;
+  /** Hide the built-in mini status stamp when the host draws its own header. */
+  hideStamp?: boolean;
   sub?: SubPanel;
   showAxis?: boolean;
   /** brighter text and grid for the large inspection view */
@@ -408,7 +410,7 @@ export class MarketChart {
     }
 
     // status stamp top-right for mini
-    if (mini) {
+    if (mini && !this.opts.hideStamp) {
       ctx.textAlign = "right";
       ctx.font = '10px "JetBrains Mono", monospace';
       ctx.fillStyle = snap.state === "live" ? "rgba(0,230,118,0.85)" : "rgba(255,183,77,0.85)";

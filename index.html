@@ -26,7 +26,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800;1,900&family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
     <script type="application/ld+json">
@@ -88,20 +88,18 @@
 
       <header id="topbar">
         <a class="brand" href="#home" aria-label="AKVERSE TRADING home">
-          <span class="brand-mark" aria-hidden="true">AK</span>
-          <span class="brand-text">AKVERSE <b>TRADING</b></span>
+          <img class="brand-logo" src="/hero/akverse-logo.png" alt="" width="640" height="396" />
+          <span class="brand-word"><b>AKVERSE</b><em>TRADING</em></span>
         </a>
+        <nav id="nav" aria-label="Main navigation"></nav>
         <div class="topbar-right">
-          <a class="access-btn" href="https://akdeeper.freebuff.app/dashboard">GET ACCESS <span class="arrow" aria-hidden="true">↗</span></a>
-          <div class="clock" id="clock" aria-label="Local time">--:--:--</div>
-          <button id="nav-toggle" class="nav-toggle" aria-expanded="false" aria-controls="nav">
+          <a class="studio-btn" href="#market" data-studio-link>Launch Studio <span aria-hidden="true">→</span></a>
+          <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav" aria-label="Open navigation">
             <span></span><span></span><span></span>
-            <span class="sr-only">Open navigation</span>
           </button>
         </div>
       </header>
 
-      <nav id="nav" aria-label="Main navigation"></nav>
       <div id="scrim" hidden></div>
 
       <main id="sections"></main>

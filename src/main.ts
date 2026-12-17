@@ -1,6 +1,6 @@
 import "./styles.css";
 import type { StudioHandles } from "./scene";
-import { buildUI, getMonitorClick, handleZoneClick, toast } from "./ui";
+import { buildUI, getMonitorClick, handleZoneClick } from "./ui";
 import { getFeed } from "./market";
 
 const preloader = document.getElementById("preloader");
@@ -76,8 +76,10 @@ function hasWebGL(): boolean {
 }
 
 function showFallback(): void {
+  // The hero uses a static room visual and the interactive sections work flat,
+  // so WebGL failure never shows an error or leaves an empty hero.
   document.body.classList.add("no-webgl");
-  if (fallback) fallback.hidden = false;
+  if (fallback) fallback.hidden = true;
   const hud = document.getElementById("hud");
   if (hud) hud.style.display = "none";
 }
@@ -283,10 +285,6 @@ async function boot(): Promise<void> {
   setModule("workstation", "ok");
   progress(100, "WORKSTATION READY");
   finish();
-
-  window.setTimeout(() => {
-    if (studio) toast("STUDIO ONLINE · DRAG TO ORBIT · SCROLL TO EXPLORE");
-  }, 3400);
 }
 
 continueBtn?.addEventListener("click", () => finish());

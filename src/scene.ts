@@ -1113,7 +1113,7 @@ export function createStudio(host: HTMLElement, opts: { onMonitorClick: (id: Mon
 
   function frame(now: number): void {
     raf = requestAnimationFrame(frame);
-    if (!onScreen || document.hidden) {
+    if (!onScreen || document.hidden || document.body.classList.contains("is-hero-view")) {
       last = now;
       return;
     }
