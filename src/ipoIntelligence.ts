@@ -440,7 +440,16 @@ export function mountIpoIntelligence(root: ParentNode): void {
   const statusLine = (p: Profile) => `
     <div class="ii-srcline"><span class="tag green">${p.deal.dataStatus === "historical" ? "HISTORICAL" : "DELAYED SNAPSHOT"}</span><span>${esc(p.deal.dataStatusLabel)}</span><span>Loaded ${esc(fmtTime(p.fetchedAt))} · writes: ${p.writes}</span></div>`;
 
-  const sourcesList = (p: Profile, extra: any[] = []) => `<div class="ii-sources">${[...(p.sources || []), ...extra].map((s: any) => `${s.url ? `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>` : `<span>${esc(s.name)}</span>`} <i>${esc(s.status || "")}${s.fetchedAt ? ` · ${esc(fmtTime(s.fetchedAt))}` : ""}${s.role ? ` · ${esc(s.role)}` : ""}</i>`).join("")}</div>`;
+  const sourcesList = (p: Profile, extra: any[] = []) => {
+    const seen = new Set<string>();
+    const list = [...(p.sources || []), ...extra].filter((s: any) => {
+      const key = `${s.name || ""}|${s.url || ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    return `<div class="ii-sources">${list.map((s: any) => `${s.url ? `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>` : `<span>${esc(s.name)}</span>`} <i>${esc(s.status || "")}${s.fetchedAt ? ` · ${esc(fmtTime(s.fetchedAt))}` : ""}${s.role ? ` · ${esc(s.role)}` : ""}</i>`).join("")}</div>`;
+  };
 
   const dealFactsHtml = (d: Deal) => kv([
     ["Stage", `<span class="ii-st ii-st-${stageCls(d.stage)}">${esc(d.stageLabel)}</span>`],
