@@ -123,6 +123,29 @@ legal entity record when the legal name matches.
   published only in local script may have no GLEIF match; no LEI or ownership
   links are shown in that case.
 
+### Global financial statements added (2026-12-18)
+
+Global (non-SEC) listings now load latest annual reported financials from
+Yahoo Finance fundamentals timeseries (`ws/fundamentals-timeseries`), in the
+company's reporting currency.
+
+- `/api/company?view=profile&symbol=...` returns `financials` with revenue,
+  gross profit, operating income, net income, total assets, total liabilities,
+  equity, cash, free cash flow and shares outstanding when the feed publishes
+  them; missing fields stay `null` and are labelled not reported. Combined
+  revenue tags checked: `annualOperatingRevenue`, `annualTotalRevenue`,
+  `annualRevenue`.
+- Derived market capitalisation uses latest price × reported shares and is
+  labelled an estimate. P/E and dividend yield are computed only when EPS or
+  dividend per share is present in the feed.
+- LEI-only profiles stay without financials (no listing ticker). SEC files,
+  ownership, search and the SEC-only comparison table are unchanged.
+- Live worker checks: Nestlé `NESN.SW` (CHF, FY2025 revenue 89.885B, net income
+  9.033B, market cap ~217.35B), Toyota `7203.T` (JPY, FY2026 revenue 50.685T,
+  net income 3.848T), Samsung `005930.KS` (KRW, FY2025 revenue 333.606T, net
+  income 44.261T). All returned `status: "connected"` and `writes: 0`.
+- Tests: 57/57 pass; build passes.
+
 ## Rollback
 
 - Freebuff: redeploy the previous commit's `worker.js` + `dist/`.

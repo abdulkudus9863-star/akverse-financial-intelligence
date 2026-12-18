@@ -11,7 +11,8 @@ and nothing is stored in D1.
 | US company search list | SEC EDGAR `company_tickers_exchange.json` | Name, ticker, exchange, CIK. Cached 24 h in the Worker cache. |
 | Global company listings | Yahoo Finance symbol search (`/v1/finance/search`) | Non-SEC equity listings by company name or ticker, with symbol, listing exchange and region. ETFs, funds and crypto are excluded. Cached 6 h. |
 | SEC company profile, HQ, SIC, former names | SEC EDGAR `submissions/CIK##########.json` | Read-only public SEC data. |
-| SEC financials and share count | SEC EDGAR XBRL `companyfacts` | Latest annual figures tagged in 10-K, 20-F or 40-F filings (revenue, net income, diluted EPS, assets, liabilities, equity, cash, dividends per share, shares outstanding). |
+| SEC financials and share count | SEC EDGAR XBRL `companyfacts` | Latest annual figures tagged in 10-K, 20-F or 40-F filings (revenue, gross profit, operating income, net income, diluted EPS, assets, liabilities, equity, cash, free cash flow, dividends per share, shares outstanding). |
+| Global annual financials | Yahoo Finance fundamentals timeseries (`ws/fundamentals-timeseries`) | Latest annual reported income statement and balance sheet figures for global listings (revenue, gross profit, operating income, net income, total assets, total liabilities, equity, cash, free cash flow, shares outstanding) in the company's reporting currency. Cached 12 h. Missing fields stay empty. |
 | SEC recent filings | SEC EDGAR submissions `filings.recent` | Latest 14 common forms (10-K, 10-Q, 8-K, 20-F, 6-K, 40-F, DEF 14A, S-1, 424B4 and amendments) with direct sec.gov links. |
 | Share price (all listings) | Yahoo Finance chart API | Latest price, currency and listing exchange. Cached 10 min. Used for SEC market capitalisation, P/E and dividend yield, and for the global price. |
 | Global legal entity profile | GLEIF API (`api.gleif.org`) | Legal name, LEI, jurisdiction, legal form code, entity category, status, registration status, registered-as number, addresses and registry dates. Matched by legal name. Cached 12 h. |
@@ -24,7 +25,7 @@ All views are public, read-only `GET` requests under `/api/company`.
 | View | Request | Returns |
 | --- | --- | --- |
 | `search` | `/api/company?view=search&q=toyota&exchange=Nasdaq` | Matching SEC registrants plus global listings (up to 20 combined), total count, sources, note and fetch time. `exchange` accepts `NYSE`, `Nasdaq`, `CBOE`, `OTC`, `TXSE`, `Other`, `All exchanges` or empty. The exchange filter applies to SEC rows only; `All exchanges` includes global listings. |
-| `profile` | `/api/company?view=profile&cik=320193` or `?symbol=NESN.SW` or `?lei=...` | SEC registrants return overview, latest annual financials, latest price, derived metrics, recent filings and sources. Global listings return the Yahoo Finance listing and price, plus a matched GLEIF legal entity profile. Missing records return HTTP 200 with `status: "not-found"`. |
+| `profile` | `/api/company?view=profile&cik=320193` or `?symbol=NESN.SW` or `?lei=...` | SEC registrants return overview, latest annual financials, latest price, derived metrics, recent filings and sources. Global listings return the Yahoo Finance listing, price and annual reported financials, derived market values when share count is reported, plus a matched GLEIF legal entity profile. Missing records return HTTP 200 with `status: "not-found"`. |
 | `ownership` | `/api/company?view=ownership&cik=320193` or `?symbol=NESN.SW` or `?lei=...` | GLEIF entity, parent links, direct children, totals and matching method. Returns `status: "not-found"` when GLEIF has no similar legal entity. |
 | `compare` | `/api/company?view=compare&ciks=320193,789019` | One column per SEC CIK (1–3, unique) with the same financial, market and headquarters fields. Global listings are not included in this table. |
 
@@ -49,10 +50,15 @@ methods return HTTP 405. A missing SEC registrant or global listing returns
 - **Global profile** shows the Yahoo Finance listing and latest price, then the
   GLEIF legal entity record when GLEIF has a matching legal name (LEI,
   jurisdiction, legal form code, entity category, status, registration number
-  and addresses). When there is no GLEIF match, it says so. Financials are shown
-  as not published in this source, and market cap, P/E and dividend yield are
-  not estimated. SEC filings are marked not applicable because the company is
-  not an SEC registrant.
+  and addresses). When there is no GLEIF match, it says so. Financials show the
+  latest annual reported figures from Yahoo Finance fundamentals in the
+  reporting currency, including revenue, gross profit, operating income, net
+  income, assets, liabilities, equity, cash, free cash flow and shares when
+  published. Market capitalisation uses price × reported shares and is labelled
+  an estimate. P/E and dividend yield are shown only when the feed publishes
+  EPS or dividend per share. Missing fields are marked not reported and are not
+  estimated. SEC filings are marked not applicable because the company is not
+  an SEC registrant.
 - **Relationship graph** draws the selected company with its GLEIF parents and
   up to 8 direct subsidiaries. Layer chips filter ownership and subsidiaries.
   The partnerships layer is empty and says so because GLEIF does not publish
@@ -86,9 +92,16 @@ methods return HTTP 405. A missing SEC registrant or global listing returns
   of guessed.
 - GLEIF ownership links are control/consolidation relationships. Percentages
   are not published.
-- Financial statements, share count, market capitalisation, P/E, dividend yield
-  and SEC filings are not available for non-SEC global companies. They are not
-  estimated or filled with sample values.
+- Global annual figures come from Yahoo Finance fundamentals, not from audited
+  filings read by AKVERSE. Coverage varies by company: some listings return
+  only part of the income statement or balance sheet. Fields that the feed does
+  not publish (often diluted EPS and dividends per share) are marked not
+  reported and are not estimated. Check the company's annual report for
+  complete audited statements.
+- LEI-only profiles (`?view=profile&lei=...`) have no listing ticker, so no
+  financials are loaded for them. Search by name or ticker instead.
+- SEC filings and the SEC comparison table cover SEC registrants only. They are
+  not available for non-SEC global companies.
 - SEC financial values are the latest annual figures tagged in SEC XBRL filings
   (10-K, 20-F or 40-F). Market capitalisation = latest price × latest reported
   shares outstanding. P/E uses latest annual diluted EPS. Dividend yield uses
@@ -102,8 +115,7 @@ methods return HTTP 405. A missing SEC registrant or global listing returns
 ## Tests
 
 `tests/company-universe.test.mjs` mocks SEC EDGAR, GLEIF and Yahoo Finance and
-checks SEC search, exchange filtering, global listing search, SEC and global
-profiles, missing records, ownership mapping (including a company with parents
+checks SEC search, exchange filtering, global listing search, global annual financials (including missing fields and market cap), SEC and global profiles, missing records, ownership mapping (including a company with parents
 and a global listing with a GLEIF match), comparison validation and
 route/method checks. It also checks that the workspace markup calls all four
 live API views and keeps the honest status labels.

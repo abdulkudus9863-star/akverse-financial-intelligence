@@ -88,6 +88,8 @@ type Financials = {
   available: boolean;
   error: string;
   revenue: FlowVal | null;
+  grossProfit?: FlowVal | null;
+  operatingIncome?: FlowVal | null;
   netIncome: FlowVal | null;
   epsDiluted: FlowVal | null;
   dividendsPerShare: FlowVal | null;
@@ -95,6 +97,7 @@ type Financials = {
   totalLiabilities: FlowVal | null;
   stockholdersEquity: FlowVal | null;
   cash: FlowVal | null;
+  freeCashFlow?: FlowVal | null;
   shares: FlowVal | null;
 };
 type Quote = { symbol: string; price: number; currency: string; exchange: string; asOf: string };
@@ -219,7 +222,7 @@ const CAP_TAGS: { text: string; cls: string }[] = [
   { text: "PARTIAL · GLEIF OWNERSHIP LINKS ONLY", cls: "amber" },
   { text: "LIVE · GLEIF", cls: "green" },
   { text: "COMING SOON", cls: "" },
-  { text: "LIVE · SEC FINANCIALS (GLOBAL: PRICE ONLY)", cls: "green" },
+  { text: "LIVE · SEC XBRL + GLOBAL ANNUAL FINANCIALS", cls: "green" },
   { text: "LIVE · RECENT SEC FILINGS", cls: "green" },
   { text: "COMING SOON", cls: "" },
   { text: "COMING SOON", cls: "" },
@@ -271,7 +274,7 @@ export function companyUniverseMarkup(): string {
 
         <div class="cu-notice" role="note">
           <i aria-hidden="true"></i>
-          <span><b>REAL COMPANY RECORDS FROM PUBLIC SOURCES.</b> Search covers US-listed SEC registrants and global company listings. SEC records show SEC EDGAR profiles, XBRL financials, filings and comparison. Global companies show a Yahoo Finance listing and price, plus a GLEIF legal entity record and ownership links when a match is found (control relationships, no percentages). Financial statements are shown only where the source publishes them. Values are for research only, not investment advice.</span>
+          <span><b>REAL COMPANY RECORDS FROM PUBLIC SOURCES.</b> Search covers US-listed SEC registrants and global company listings. SEC records show SEC EDGAR profiles, XBRL financials, filings and comparison. Global companies show a Yahoo Finance listing, price and annual reported financials, plus a GLEIF legal entity record and ownership links when a match is found (control relationships, no percentages). Financial figures are shown only where the source publishes them; missing fields are marked not reported. Values are for research only, not investment advice.</span>
         </div>
 
         <div class="cu-workspace">
@@ -294,7 +297,7 @@ export function companyUniverseMarkup(): string {
               <div>
                 <div class="label">Global company discovery · SEC EDGAR + Yahoo Finance + GLEIF</div>
                 <h3>Company search</h3>
-                <p class="cu-hint">Search US-listed SEC registrants and global company listings by name or ticker. Global listings open a profile with a Yahoo Finance price and, when matched, a GLEIF legal entity record.</p>
+                <p class="cu-hint">Search US-listed SEC registrants and global company listings by name or ticker. Global listings open a profile with a Yahoo Finance price, annual reported financials and, when matched, a GLEIF legal entity record.</p>
               </div>
               <span class="tag green">LIVE · SEC + GLOBAL</span>
             </div>
@@ -314,8 +317,8 @@ export function companyUniverseMarkup(): string {
               </div>
             </div>
             <div class="cu-plan">
-              <div><span class="label">Result fields</span><p>Name · Ticker · Exchange · SEC CIK or global listing. SEC profiles add headquarters, sector, financials and filings. Global profiles add a price, GLEIF legal entity details and ownership links when matched.</p></div>
-              <div><span class="label">Connected sources</span><p>SEC EDGAR (US registrants, XBRL financials, filings) · Yahoo Finance (global listings and share prices) · GLEIF (global legal entity registry, ownership and subsidiaries).</p></div>
+              <div><span class="label">Result fields</span><p>Name · Ticker · Exchange · SEC CIK or global listing. SEC profiles add headquarters, sector, financials and filings. Global profiles add a price, annual reported financials from Yahoo Finance, GLEIF legal entity details and ownership links when matched.</p></div>
+              <div><span class="label">Connected sources</span><p>SEC EDGAR (US registrants, XBRL financials, filings) · Yahoo Finance (global listings, share prices and annual financials) · GLEIF (global legal entity registry, ownership and subsidiaries).</p></div>
             </div>
           </div>
 
@@ -389,7 +392,7 @@ export function companyUniverseMarkup(): string {
               <div>
                 <div class="label">Financial intelligence and comparison · SEC XBRL</div>
                 <h3>Company comparison</h3>
-                <p class="cu-hint">Add up to three SEC-registered companies by name or ticker. Each column shows the latest annual figures from SEC XBRL filings and the latest price from Yahoo Finance. Global listings outside the SEC do not have XBRL financials here, so they are not added to this table.</p>
+                <p class="cu-hint">Add up to three SEC-registered companies by name or ticker. Each column shows the latest annual figures from SEC XBRL filings and the latest price from Yahoo Finance. Global listings use Yahoo Finance figures, not SEC XBRL, so they are not added to this table.</p>
               </div>
               <span class="tag green">LIVE · SEC + YAHOO</span>
             </div>
@@ -617,12 +620,12 @@ export function mountCompanyUniverse(root: ParentNode): void {
       profileName.textContent = selected.name.toUpperCase();
       const globalLoading = selected.kind === "global";
       profileNote.textContent = globalLoading
-        ? `Fetching global listing price and GLEIF registry record for ${selected.name}…`
+        ? `Fetching global listing price, annual financials and GLEIF registry record for ${selected.name}…`
         : `Fetching SEC EDGAR profile, XBRL financials and latest price for ${selected.name}…`;
       profileTag.className = "tag amber";
       profileTag.textContent = globalLoading ? "LOADING · GLOBAL SOURCES" : "LOADING · SEC EDGAR";
       profileBody.innerHTML = globalLoading
-        ? `<div class="cu-empty"><b>LOADING PROFILE…</b><p>Reading the Yahoo Finance listing and GLEIF legal entity record for ${esc(selected.name)} (${esc(selected.ticker)}).</p></div>`
+        ? `<div class="cu-empty"><b>LOADING PROFILE…</b><p>Reading the Yahoo Finance listing, annual financials and GLEIF legal entity record for ${esc(selected.name)} (${esc(selected.ticker)}).</p></div>`
         : `<div class="cu-empty"><b>LOADING PROFILE…</b><p>Reading SEC submissions, XBRL company facts and the latest share price for ${esc(selected.name)} (CIK ${esc(selected.cik)}).</p></div>`;
       return;
     }
@@ -697,7 +700,7 @@ export function mountCompanyUniverse(root: ParentNode): void {
       if (o.formerNames.length) overviewItems.push(["Former names", esc(former)]);
     }
 
-    const finTag = f.available ? "LIVE · SEC XBRL" : isGlobal ? "NOT IN THIS SOURCE" : "NOT REPORTED";
+    const finTag = f.available ? (isGlobal ? "LIVE · YAHOO FUNDAMENTALS" : "LIVE · SEC XBRL") : isGlobal ? "NOT IN THIS SOURCE" : "NOT REPORTED";
     let finList: string;
     if (f.available) {
       const yearOf = (v: FlowVal | null) => (v ? `FY ${v.fy ?? v.end.slice(0, 4)}` : "");
@@ -705,16 +708,19 @@ export function mountCompanyUniverse(root: ParentNode): void {
         [v ? `${label} (${yearOf(v)})` : label, v ? esc(fmtMoney(v.value, f.currency)) : "Not reported"] as [string, string];
       const perShare = (label: string, v: FlowVal | null) =>
         [v ? `${label} (${yearOf(v)})` : label, v ? esc(fmtNum(v.value, 2)) : "Not reported"] as [string, string];
-      finList = list([
-        money("Revenue", f.revenue),
-        money("Net income", f.netIncome),
-        perShare("Diluted EPS", f.epsDiluted),
-        perShare("Dividends per share", f.dividendsPerShare),
+      const finRows: [string, string][] = [money("Revenue", f.revenue)];
+      if (f.grossProfit) finRows.push(money("Gross profit", f.grossProfit));
+      if (f.operatingIncome) finRows.push(money("Operating income", f.operatingIncome));
+      finRows.push(money("Net income", f.netIncome));
+      finRows.push(perShare("Diluted EPS", f.epsDiluted), perShare("Dividends per share", f.dividendsPerShare));
+      finRows.push(
         money("Total assets", f.totalAssets),
         money("Total liabilities", f.totalLiabilities),
         money("Shareholders' equity", f.stockholdersEquity),
         money("Cash & equivalents", f.cash),
-      ]);
+      );
+      if (f.freeCashFlow) finRows.push(money("Free cash flow", f.freeCashFlow));
+      finList = list(finRows);
     } else {
       finList = `<div class="cu-empty cu-inline-empty"><b>${isGlobal ? "NOT PUBLISHED IN THIS SOURCE" : "FINANCIAL FACTS UNAVAILABLE"}</b><p>${esc(f.error || "No annual XBRL facts were returned for this registrant.")}</p></div>`;
     }
@@ -725,7 +731,10 @@ export function mountCompanyUniverse(root: ParentNode): void {
           ["Share price", p.quote ? esc(`${fmtMoney(p.quote.price, p.quote.currency, false)} · ${fmtDateTime(p.quote.asOf)}`) : "Unavailable"],
           ["Currency", esc(p.quote?.currency || "Not published")],
           ["Listing exchange", esc(p.quote?.exchange || ex)],
-          ["Market cap · P/E · dividend yield", "Not available from this source"],
+          ["Shares outstanding", f.shares ? esc(fmtQty(f.shares.value)) : "Not reported in this source"],
+          ["Market capitalisation (estimate)", d.marketCap ? esc(fmtMoney(d.marketCap.value, d.marketCap.currency || f.currency)) : "—"],
+          ["P/E ratio (annual EPS)", d.peRatio ? esc(fmtNum(d.peRatio.value, 1)) : "Not reported in this source"],
+          ["Dividend yield", d.dividendYield ? esc(`${fmtNum(d.dividendYield.value, 2)}%`) : "Not reported in this source"],
         ])
       : list([
           ["Share price", p.quote ? esc(`${fmtMoney(p.quote.price, p.quote.currency, false)} · ${fmtDateTime(p.quote.asOf)}`) : "Unavailable"],
@@ -1341,7 +1350,7 @@ export function mountCompanyUniverse(root: ParentNode): void {
 
   const renderCompare = () => {
     if (!compare.length) {
-      compareHost.innerHTML = `<div class="cu-empty"><b>NO COMPANIES IN THE COMPARISON</b><p>Add up to three SEC-registered companies by name or ticker above, for example Apple, MSFT or NVDA. Each column loads live financial data from SEC EDGAR and a latest price from Yahoo Finance. Global listings outside the SEC do not have XBRL financials here, so they are not added to this table.</p></div>`;
+      compareHost.innerHTML = `<div class="cu-empty"><b>NO COMPANIES IN THE COMPARISON</b><p>Add up to three SEC-registered companies by name or ticker above, for example Apple, MSFT or NVDA. Each column loads live financial data from SEC EDGAR and a latest price from Yahoo Finance. Global listings use Yahoo Finance figures, not SEC XBRL, so they are not added to this table.</p></div>`;
       compareFoot.textContent = "Comparison slots are stored on this device as SEC tickers only. Financial data is fetched live from the read-only company API.";
       return;
     }

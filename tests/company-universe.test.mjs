@@ -151,6 +151,14 @@ const MSFT_FACTS = {
 
 const yahoo = (price, extra = {}) => ({ chart: { result: [{ meta: { regularMarketPrice: price, currency: "USD", fullExchangeName: "NasdaqGS", regularMarketTime: 1797000000, ...extra } }], error: null } });
 const yahooSearch = (quotes) => ({ quotes });
+const yahooFund = (symbol, currency, rows, asOfDate = "2025-12-31") => ({
+  timeseries: {
+    result: Object.entries(rows).map(([type, val]) => ({
+      meta: { symbol: [symbol], type: [type] },
+      [type]: [{ asOfDate, periodType: "12M", currencyCode: currency, reportedValue: { raw: val, fmt: String(val) } }],
+    })),
+  },
+});
 
 const APPLE_LEI = "APPLELEI00000000001";
 const MSFT_LEI = "MSFTLEI000000000001";
@@ -189,6 +197,29 @@ globalThis.fetch = async (rawUrl) => {
     return jsonRes(yahoo(3273, { currency: "JPY", fullExchangeName: "Tokyo", exchangeName: "JPX", shortName: "TOYOTA MOTOR CORP", longName: "Toyota Motor Corporation" }));
   }
   if (u.includes("finance.yahoo.com/v8/finance/chart/BAD")) return notFound();
+  if (u.includes("finance.yahoo.com/ws/fundamentals-timeseries/")) {
+    if (u.includes("/NESN.SW")) {
+      return jsonRes(yahooFund("NESN.SW", "CHF", {
+        annualOperatingRevenue: 90000000000,
+        annualNetIncome: 9033000000,
+        annualTotalAssets: 127151000000,
+        annualTotalLiabilitiesNetMinorityInterest: 94093000000,
+        annualStockholdersEquity: 32810000000,
+        annualCashAndCashEquivalents: 4279000000,
+        annualOrdinarySharesNumber: 2572220000,
+        annualFreeCashFlow: 10993000000,
+      }));
+    }
+    if (u.includes("/7203.T")) {
+      return jsonRes(yahooFund("7203.T", "JPY", {
+        annualOperatingRevenue: 50684952000000,
+        annualNetIncome: 3848098000000,
+        annualTotalAssets: 105522331000000,
+        annualOrdinarySharesNumber: 13033384474,
+      }, "2026-03-31"));
+    }
+    return jsonRes({ timeseries: { result: [] } });
+  }
   if (u.includes("finance.yahoo.com/v1/finance/search")) {
     if (d.includes("q=Toyota")) {
       return jsonRes(yahooSearch([
@@ -349,7 +380,7 @@ test("global search returns non-US listings from Yahoo Finance alongside SEC reg
 
 /* ---------- profile ---------- */
 
-test("global profile uses Yahoo listing data and GLEIF registry data without inventing financials", async () => {
+test("global profile shows Yahoo annual financials, price and GLEIF registry data without inventing missing fields", async () => {
   const { res, body } = await call("/api/company?view=profile&symbol=NESN.SW");
   assert.equal(res.status, 200);
   assert.equal(body.status, "connected");
@@ -366,14 +397,27 @@ test("global profile uses Yahoo listing data and GLEIF registry data without inv
   assert.equal(body.overview.headquarters.city, "VEVEY");
   assert.equal(body.quote.price, 84.67);
   assert.equal(body.quote.currency, "CHF");
-  assert.equal(body.financials.available, false);
-  assert.equal(body.financials.revenue, null);
+  assert.equal(body.financials.available, true);
+  assert.equal(body.financials.source, "Yahoo Finance annual fundamentals");
+  assert.equal(body.financials.currency, "CHF");
+  assert.equal(body.financials.revenue.value, 90000000000);
+  assert.equal(body.financials.revenue.fy, 2025);
+  assert.equal(body.financials.netIncome.value, 9033000000);
+  assert.equal(body.financials.totalAssets.value, 127151000000);
+  assert.equal(body.financials.shares.value, 2572220000);
+  assert.equal(body.financials.grossProfit, null);
+  assert.equal(body.financials.epsDiluted, null, "missing fields stay null, never estimated");
   assert.equal(body.filings.length, 0);
-  assert.equal(body.derived.marketCap, null);
-  assert.equal(body.derived.peRatio, null);
-  assert.ok(body.notes.some((n) => /not available from these sources/.test(n)));
+  assert.ok(body.derived.marketCap, "price x reported shares");
+  assert.ok(Math.abs(body.derived.marketCap.value - 84.67 * 2572220000) < 1e5);
+  assert.equal(body.derived.marketCap.currency, "CHF");
+  assert.equal(body.derived.peRatio, null, "no reported EPS means no P/E");
+  assert.equal(body.derived.dividendYield, null);
+  assert.ok(body.notes.some((n) => /Yahoo Finance fundamentals/.test(n)));
+  assert.ok(body.notes.some((n) => /not reported/.test(n)));
   assert.ok(body.notes.some((n) => /not an SEC EDGAR company record/.test(n)));
   assert.ok(body.sources.some((s) => /GLEIF legal entity record/.test(s.name)));
+  assert.ok(body.sources.some((s) => /annual fundamentals/.test(s.name) && s.available === true));
   assert.equal(body.writes, 0);
 
   const toyota = await call("/api/company?view=profile&symbol=7203.T");
@@ -383,11 +427,19 @@ test("global profile uses Yahoo listing data and GLEIF registry data without inv
   assert.equal(toyota.body.quote.currency, "JPY");
   assert.equal(toyota.body.overview.legalName, "Toyota Motor Corporation");
   assert.equal(toyota.body.company.lei, "", "no LEI is shown when GLEIF has no name match");
-  assert.equal(toyota.body.financials.available, false);
+  assert.equal(toyota.body.financials.available, true);
+  assert.equal(toyota.body.financials.currency, "JPY");
+  assert.equal(toyota.body.financials.revenue.value, 50684952000000);
+  assert.equal(toyota.body.financials.netIncome.value, 3848098000000);
+  assert.equal(toyota.body.financials.revenue.fy, 2026);
 
   const bad = await call("/api/company?view=profile&symbol=BAD");
   assert.equal(bad.res.status, 200);
   assert.equal(bad.body.status, "not-found");
+
+  const noFacts = await call("/api/company?view=profile&symbol=AAPL");
+  assert.equal(noFacts.body.financials.available, false, "no annual figures means an honest unavailable block");
+  assert.match(noFacts.body.financials.error, /no annual financial figures/i);
 });
 
 test("company profile returns real SEC filing data, financials and derived market values", async () => {

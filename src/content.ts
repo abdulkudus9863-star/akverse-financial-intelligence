@@ -37,7 +37,7 @@ export const COMPANY_UNIVERSE = {
   intro:
     "A global corporate intelligence ecosystem for company search, corporate relationships, financial research, subsidiaries, ownership analysis and AI-assisted research.",
   note:
-    "The Company Universe workspace shows live SEC EDGAR records for US-listed companies, global company listings and prices from Yahoo Finance, and GLEIF legal entity records with ownership and subsidiary links. Financial statements, filings and comparison cover SEC registrants; non-SEC global companies show a price and GLEIF registry profile only when data is available. Full-text filing search, corporate events and AI research are not connected yet and are marked coming soon.",
+    "The Company Universe workspace shows live SEC EDGAR records for US-listed companies, global company listings with prices and annual reported financials from Yahoo Finance, and GLEIF legal entity records with ownership and subsidiary links. SEC comparison and SEC filings cover SEC registrants; non-SEC global companies show Yahoo Finance annual figures and a GLEIF registry profile when data is available, and missing fields are marked not reported. Full-text filing search, corporate events and AI research are not connected yet and are marked coming soon.",
   features: [
     { title: "Global Company Discovery", desc: "Search and browse companies across markets and regions." },
     { title: "Detailed Company Profiles", desc: "One structured view of a company's business, leadership and financial position." },

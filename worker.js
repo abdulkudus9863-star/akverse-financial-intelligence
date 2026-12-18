@@ -3691,6 +3691,106 @@ async function cuQuote(ticker) {
   });
 }
 
+const CU_YAHOO_ANNUAL_TYPES = [
+  "annualOperatingRevenue",
+  "annualTotalRevenue",
+  "annualRevenue",
+  "annualGrossProfit",
+  "annualOperatingIncome",
+  "annualNetIncome",
+  "annualNetIncomeCommonStockholders",
+  "annualDilutedEPS",
+  "annualBasicEPS",
+  "annualDividendsPerShare",
+  "annualTotalAssets",
+  "annualTotalLiabilitiesNetMinorityInterest",
+  "annualStockholdersEquity",
+  "annualCashAndCashEquivalents",
+  "annualOrdinarySharesNumber",
+  "annualShareIssued",
+  "annualFreeCashFlow",
+];
+
+/** Latest annual reported figure from Yahoo Finance fundamentals for a listing. */
+async function cuYahooFinancials(symbol) {
+  const sym = cuSymbol(symbol);
+  if (!sym) return cuEmptyFinancials("Yahoo Finance annual fundamentals", "No valid listing symbol was given.");
+  return cachedJson(`company:yfin:${sym}`, 12 * 3600_000, false, async () => {
+    const empty = cuEmptyFinancials(
+      "Yahoo Finance annual fundamentals",
+      "Yahoo Finance returned no annual financial figures for this listing. They are not estimated.",
+    );
+    try {
+      const url = `https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(sym)}?symbol=${encodeURIComponent(sym)}&type=${CU_YAHOO_ANNUAL_TYPES.join(",")}&period1=1356998400&period2=${Math.floor(Date.now() / 1000)}`;
+      const payload = await fetchJson(url, 12000);
+      const result = (payload && payload.timeseries && payload.timeseries.result) || [];
+      const byType = new Map();
+      for (const item of result) {
+        const type = item && item.meta && item.meta.type && item.meta.type[0];
+        if (!type) continue;
+        const rows = Array.isArray(item[type]) ? item[type] : [];
+        const best = rows
+          .filter((r) => r && r.asOfDate && r.periodType !== "TTM" && r.periodType !== "6M" && r.periodType !== "3M")
+          .filter((r) => r.reportedValue && typeof r.reportedValue.raw === "number" && Number.isFinite(r.reportedValue.raw))
+          .sort((a, b) => String(b.asOfDate).localeCompare(String(a.asOfDate)))[0];
+        if (best) byType.set(type, best);
+      }
+      const pick = (types) => {
+        for (const type of types) {
+          const r = byType.get(type);
+          if (!r) continue;
+          const unit = String(r.currencyCode || "");
+          return {
+            value: r.reportedValue.raw,
+            end: String(r.asOfDate || ""),
+            start: "",
+            fy: Number(String(r.asOfDate || "").slice(0, 4)) || null,
+            form: "Annual",
+            filed: "",
+            unit,
+            tag: `Yahoo:${type}`,
+          };
+        }
+        return null;
+      };
+      const revenue = pick(["annualOperatingRevenue", "annualTotalRevenue", "annualRevenue"]);
+      const grossProfit = pick(["annualGrossProfit"]);
+      const operatingIncome = pick(["annualOperatingIncome"]);
+      const netIncome = pick(["annualNetIncome", "annualNetIncomeCommonStockholders"]);
+      const epsDiluted = pick(["annualDilutedEPS", "annualBasicEPS"]);
+      const dividendsPerShare = pick(["annualDividendsPerShare"]);
+      const totalAssets = pick(["annualTotalAssets"]);
+      const totalLiabilities = pick(["annualTotalLiabilitiesNetMinorityInterest"]);
+      const stockholdersEquity = pick(["annualStockholdersEquity"]);
+      const cash = pick(["annualCashAndCashEquivalents"]);
+      const freeCashFlow = pick(["annualFreeCashFlow"]);
+      const shares = pick(["annualOrdinarySharesNumber", "annualShareIssued"]);
+      const currency = (revenue && /^[A-Z]{3}$/.test(revenue.unit) && revenue.unit) || (totalAssets && /^[A-Z]{3}$/.test(totalAssets.unit) && totalAssets.unit) || "";
+      const available = Boolean(revenue || netIncome || totalAssets || grossProfit || operatingIncome);
+      return {
+        source: "Yahoo Finance annual fundamentals",
+        available,
+        error: available ? "" : empty.error,
+        currency,
+        revenue,
+        grossProfit,
+        operatingIncome,
+        netIncome,
+        epsDiluted,
+        dividendsPerShare,
+        totalAssets,
+        totalLiabilities,
+        stockholdersEquity,
+        cash,
+        freeCashFlow,
+        shares,
+      };
+    } catch {
+      return empty;
+    }
+  });
+}
+
 function cuFactRows(facts, taxonomy, tag) {
   const node = facts && facts[taxonomy] && facts[taxonomy][tag];
   if (!node || !node.units) return [];
@@ -3745,6 +3845,8 @@ async function cuFinancials(cik) {
       available: false,
       error: "",
       revenue: null,
+      grossProfit: null,
+      operatingIncome: null,
       netIncome: null,
       epsDiluted: null,
       dividendsPerShare: null,
@@ -3752,6 +3854,7 @@ async function cuFinancials(cik) {
       totalLiabilities: null,
       stockholdersEquity: null,
       cash: null,
+      freeCashFlow: null,
       shares: null,
     };
     try {
@@ -3777,6 +3880,8 @@ async function cuFinancials(cik) {
         "RevenueFromContractWithCustomerIncludingAssessedTax",
         "SalesRevenueNet",
       ]);
+      const grossProfit = flow(["GrossProfit"]);
+      const operatingIncome = flow(["OperatingIncomeLoss"]);
       const netIncome = flow(["NetIncomeLoss", "ProfitLoss"]);
       const epsDiluted = flow(["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"]);
       const dividendsPerShare = flow(["CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid"]);
@@ -3784,6 +3889,7 @@ async function cuFinancials(cik) {
       const totalLiabilities = instant(["Liabilities"]);
       const stockholdersEquity = instant(["StockholdersEquity"]);
       const cash = instant(["CashAndCashEquivalentsAtCarryingValue"]);
+      const freeCashFlow = flow(["NetCashProvidedByUsedInOperatingActivities"]);
       let shares = null;
       const deiShares = cuLatestRow(cuFactRows(facts, "dei", "EntityCommonStockSharesOutstanding"));
       if (deiShares) shares = { tag: "dei:EntityCommonStockSharesOutstanding", ...deiShares };
@@ -3797,6 +3903,8 @@ async function cuFinancials(cik) {
         available,
         error: available ? "" : "No annual XBRL financial facts were available for this registrant.",
         revenue,
+        grossProfit,
+        operatingIncome,
         netIncome,
         epsDiluted,
         dividendsPerShare,
@@ -3804,6 +3912,7 @@ async function cuFinancials(cik) {
         totalLiabilities,
         stockholdersEquity,
         cash,
+        freeCashFlow,
         shares,
       };
     } catch (err) {
@@ -3823,6 +3932,8 @@ function cuPublicFinancials(fin) {
     available: fin.available,
     error: fin.error,
     revenue: pick(fin.revenue),
+    grossProfit: pick(fin.grossProfit),
+    operatingIncome: pick(fin.operatingIncome),
     netIncome: pick(fin.netIncome),
     epsDiluted: pick(fin.epsDiluted),
     dividendsPerShare: pick(fin.dividendsPerShare),
@@ -3830,6 +3941,7 @@ function cuPublicFinancials(fin) {
     totalLiabilities: pick(fin.totalLiabilities),
     stockholdersEquity: pick(fin.stockholdersEquity),
     cash: pick(fin.cash),
+    freeCashFlow: pick(fin.freeCashFlow),
     shares: pick(fin.shares),
   };
 }
@@ -3944,7 +4056,10 @@ function cuEmptyFinancials(source, error) {
     source,
     available: false,
     error,
+    currency: "",
     revenue: null,
+    grossProfit: null,
+    operatingIncome: null,
     netIncome: null,
     epsDiluted: null,
     dividendsPerShare: null,
@@ -3952,14 +4067,22 @@ function cuEmptyFinancials(source, error) {
     totalLiabilities: null,
     stockholdersEquity: null,
     cash: null,
+    freeCashFlow: null,
     shares: null,
   };
 }
 
-function cuGlobalSources(symbol, quote, registry) {
+function cuGlobalSources(symbol, quote, registry, fin) {
   const sources = [];
   if (quote) {
     sources.push({ name: "Yahoo Finance chart API (price and listing data)", url: `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}` });
+  }
+  if (fin) {
+    sources.push({
+      name: "Yahoo Finance annual fundamentals (income statement, balance sheet)",
+      url: `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}/financials`,
+      available: Boolean(fin.available),
+    });
   }
   if (registry) {
     sources.push({ name: "GLEIF legal entity record", url: `https://search.gleif.org/#/record/${encodeURIComponent(registry.lei)}` });
@@ -3971,7 +4094,7 @@ async function cuGlobalProfile(symbol) {
   const sym = cuSymbol(symbol);
   if (!sym) return { status: "error", message: "symbol must be a valid listing ticker (up to 16 characters)" };
   return cachedJson(`company:global-profile:${sym}`, 30 * 60_000, false, async () => {
-    const quote = await cuQuote(sym);
+    const [quote, yfin] = await Promise.all([cuQuote(sym), cuYahooFinancials(sym)]);
     const displayName = quote ? quote.longName || quote.name || sym : "";
     if (!quote || !displayName) {
       return {
@@ -3993,17 +4116,27 @@ async function cuGlobalProfile(symbol) {
     const emptyAddr = cuGleifAddress(null);
     const exchange = quote.exchange || "";
     const name = displayName;
-    const fin = cuEmptyFinancials(
-      "Not available from the connected global sources",
-      "Financial statements are not included in the connected global listing data (Yahoo Finance price data) or GLEIF registry data. They are not estimated.",
-    );
+    const fin = yfin && yfin.available
+      ? yfin
+      : cuEmptyFinancials(
+          "Yahoo Finance annual fundamentals",
+          (yfin && yfin.error) || "Yahoo Finance returned no annual financial figures for this listing. They are not estimated.",
+        );
+    const currency = quote.currency || fin.currency || "";
+    const price = quote.price;
+    const shares = fin.shares ? fin.shares.value : null;
+    const eps = fin.epsDiluted ? fin.epsDiluted.value : null;
+    const dps = fin.dividendsPerShare ? fin.dividendsPerShare.value : null;
+    const marketCap = shares !== null && shares > 0 ? { value: price * shares, currency, basis: "Latest price × latest reported shares outstanding" } : null;
+    const peRatio = eps !== null && eps > 0 ? { value: price / eps, basis: "Latest price ÷ latest annual diluted EPS" } : null;
+    const dividendYield = dps !== null && dps > 0 ? { value: (dps / price) * 100, unit: "%", basis: "Latest annual dividend per share ÷ latest price" } : null;
     return {
       status: "connected",
       view: "profile",
       kind: "global",
       fetchedAt: new Date().toISOString(),
       writes: 0,
-      sources: cuGlobalSources(sym, quote, registry),
+      sources: cuGlobalSources(sym, quote, registry, fin),
       company: { cik: "", lei: registry ? registry.lei : "", name, ticker: sym, tickers: [sym], exchanges: exchange ? [exchange] : [], symbol: sym },
       overview: {
         legalName: registry ? registry.name : name,
@@ -4036,13 +4169,14 @@ async function cuGlobalProfile(symbol) {
         formerNames: [],
         description: "",
       },
-      financials: { currency: quote.currency || "", ...fin },
+      financials: { currency: currency || fin.currency || "", ...fin },
       quote,
-      derived: { marketCap: null, peRatio: null, dividendYield: null },
+      derived: { marketCap, peRatio, dividendYield },
       filings: [],
       notes: [
-        "This company is shown from global listing data (Yahoo Finance) and, when a match is found, the GLEIF legal entity registry. It is not an SEC EDGAR company record.",
-        "Financial statements, share count, P/E and dividend yield are not available from these sources for this company, so they are not shown or estimated.",
+        "This company is shown from global listing data (Yahoo Finance) and, when a match is found, the GLEIF legal entity registry. It is not an SEC EDGAR company record, so it has no SEC filings.",
+        "Financial figures are the latest annual reported values from Yahoo Finance fundamentals, in the company's reporting currency. Market capitalisation, P/E and dividend yield are calculated from the latest price and reported figures, and are estimates.",
+        "Fields that this feed does not publish for the company (for example per-share figures) are shown as not reported. They are not estimated. Check the company's annual report for complete audited statements.",
         "Corporate ownership and subsidiary links come from GLEIF control records. GLEIF does not publish exact ownership percentages.",
         "Share prices come from Yahoo Finance and may be delayed or unavailable. Nothing here is investment advice.",
       ],
@@ -4071,8 +4205,8 @@ async function cuLeiProfile(lei) {
       };
     }
     const fin = cuEmptyFinancials(
-      "Not available from the connected global sources",
-      "GLEIF publishes legal entity registration data and control links. It does not publish financial statements, share prices or filings, so these fields are not shown or estimated.",
+      "Not available for an LEI-only lookup",
+      "GLEIF publishes legal entity registration data and control links. It does not publish financial statements, share prices or filings. Search by company name or listing ticker to load annual financial figures when available.",
     );
     return {
       status: "connected",
