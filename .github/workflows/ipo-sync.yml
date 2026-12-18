@@ -53,7 +53,7 @@ jobs:
 
       - name: Run ${{ matrix.job }}
         env:
-          AKVERSE_BASE_URL: https://akverse-trading-1lvlu5.freebuff.site
+          AKVERSE_BASE_URL: https://akverse.freebuff.site
           SYNC_TOKEN: ${{ secrets.AKVERSE_SYNC_TOKEN }}
           SYNC_STATE_FILE: .sync-state/sync-state.json
           SYNC_CLIENT_DAILY_BUDGET: "6000"
