@@ -1635,6 +1635,17 @@ export function mountCompanyUniverse(root: ParentNode): void {
     }
   });
 
+  /* Open a company sent from another module (for example IPO Intelligence). */
+  window.addEventListener("akverse:open-company", (event) => {
+    const d = (event as CustomEvent<Partial<CompanyRef>>).detail || {};
+    const kind: CompanyRef["kind"] = d.kind === "global" ? "global" : "sec";
+    const rawCik = String(d.cik || "").trim();
+    const cik = kind === "sec" && /^\d{1,10}$/.test(rawCik) ? rawCik.replace(/^0+/, "").padStart(10, "0") : "";
+    const symbol = kind === "global" ? String(d.symbol || "").toUpperCase() : "";
+    if (!cik && !symbol) return;
+    openCompany({ kind, cik, lei: d.lei || "", symbol, ticker: d.ticker || symbol, name: d.name || "", exchange: d.exchange || "" }, "profile");
+  });
+
   renderSelectedBar();
   renderProfile();
   renderFilings();

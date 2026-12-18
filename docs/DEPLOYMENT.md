@@ -146,6 +146,41 @@ company's reporting currency.
   income 44.261T). All returned `status: "connected"` and `writes: 0`.
 - Tests: 57/57 pass; build passes.
 
+## IPO Intelligence (2026-12-18)
+
+AKVERSE IPO Intelligence was added as Section 09 (`/ipo-intelligence`) before
+About (now 10). Existing sections, `/api/ipo` and the D1 sync jobs are
+unchanged. Backend logic is in `ipoWorker.js` (second module in
+`sites.manifest.json`), wired from `worker.js`.
+
+- Read-only API: `/api/ipo-intel` with views `radar`, `search`, `profile`,
+  `ownership`, `performance` and `ai`. All return `writes: 0`; `POST` returns
+  405. No D1 table is created or written.
+- The profile is split into three light requests (core, ownership,
+  performance) because the preview Worker allows 20 outbound subrequests per
+  invocation. `findDeal` only queries the NSE feed for `in-` ids and only the
+  5-month calendar window for US ids.
+- Live production checks: `/ipo-intelligence` serves the new asset; radar
+  returned 97 deals (US + NSE); US profile `us-1393582-118650` (Chilwa
+  Minerals) returned 8 EDGAR documents, GLEIF entity and delayed prices
+  (issue 5.6, current 2.56, S&P 500 benchmark); NSE profile `in-ATOMBERG`
+  returned subscription 14.57×, 3 official portals and delayed prices (issue
+  123.5, current 176.35, NIFTY 50 benchmark); AI answers returned
+  `mode: "retrieval-based"` with citations. `/api/ipo`, `/api/company`,
+  `/api/tariff` and `/api/health` still return 200.
+- Preview browser checks: desktop 1440 and mobile 360/390/430 with no page
+  overflow; radar, search, profile, subscription, fundamentals, ownership,
+  performance, risk, score, AI, compare and workspace tabs; nav route
+  `/ipo-intelligence` scrolls to the section and leaving restores `/#...`;
+  Company Universe link opens the matching company profile.
+- Tests: 64/64 pass; typecheck and build pass.
+- Known limits: SME board, industry, lot size, registrar, category/day-wise
+  subscription, anchor investors, shareholding pattern, fresh/OFS split,
+  peer multiples, DRHP/RHP risk extraction and sector/board performance are
+  not in the connected feeds and are labelled unavailable. The AI analyst is
+  retrieval-based; no generative model is connected. Personal workspace is
+  browser-local because the platform has no sign-in.
+
 ## Rollback
 
 - Freebuff: redeploy the previous commit's `worker.js` + `dist/`.

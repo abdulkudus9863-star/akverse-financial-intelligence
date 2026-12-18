@@ -38,6 +38,12 @@ never invented values. Rate limit: 240 requests/minute per IP on read routes,
 | `GET /api/company?view=ownership&symbol=` | Company Universe | GLEIF match by the global listing's legal name, then parent links and direct subsidiaries; `writes: 0` |
 | `GET /api/company?view=ownership&lei=` | Company Universe | GLEIF parent links and direct subsidiaries for a known LEI; `writes: 0` |
 | `GET /api/company?view=compare&ciks=A,B,C` | Company Universe | 1–3 unique CIKs; profile columns with latest annual financials and derived market values; `writes: 0` |
+| `GET /api/ipo-intel?view=radar` | IPO Intelligence | IPO discovery list from Nasdaq calendar window + NSE issues; filters `q`, `status`, `market`, `exchange`, `from`, `to`, `minSize`, `maxSize`, `sort`, `page`, `pageSize`; `writes: 0` |
+| `GET /api/ipo-intel?view=search&q=` | IPO Intelligence | IPO matches + related Company Universe companies; industry/investor search listed as not covered; `writes: 0` |
+| `GET /api/ipo-intel?view=profile&id=` | IPO Intelligence | Core profile: deal, issue, company, financials, valuation, subscription, documents, risk indicators, score. Ownership and performance are deferred to their own views; `writes: 0` |
+| `GET /api/ipo-intel?view=ownership&id=` | IPO Intelligence | GLEIF entity, parent links and direct subsidiaries (no percentages); shareholding pattern labelled unavailable; `writes: 0` |
+| `GET /api/ipo-intel?view=performance&id=` | IPO Intelligence | Delayed daily prices since listing, listing gain/loss, current price, benchmark comparison; `writes: 0` |
+| `GET /api/ipo-intel?view=ai&id=&q=` | IPO Intelligence | Retrieval-based analyst answer from the loaded profile with facts, calculations, assumptions, missing data and citations; `mode: "retrieval-based"`; `writes: 0` |
 
 Input validation: month must be `YYYY-MM` in 1980–2035; symbols and tickers are
 whitelisted or checked with a strict pattern; stage must be `calendar`, `india`,
@@ -47,7 +53,9 @@ are clamped to 2015–2024. See `docs/TARIFF_INTELLIGENCE.md` for sources and
 known limits. Company `cik` (and each entry of `ciks`) must be numeric up to 10
 digits; `compare` accepts 1–3 unique CIKs; an unknown SEC registrant or missing
 GLEIF match returns `status: "not-found"` without invented data. See
-`docs/COMPANY_UNIVERSE.md` for sources and known limits.
+`docs/COMPANY_UNIVERSE.md` for sources and known limits. IPO Intelligence `id`
+must match `[A-Za-z0-9_.-]{2,120}`; `q` is required for `search` and `ai`;
+unknown views or missing ids return 400. See `docs/IPO_INTELLIGENCE.md`.
 
 ## Private write endpoints (require `SYNC_TOKEN`)
 

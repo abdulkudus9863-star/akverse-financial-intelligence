@@ -15,6 +15,9 @@
  * failed upstream call is reported as unavailable instead of being invented.
  */
 
+import { createIpoIntel } from "./ipoWorker.js";
+
+
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36";
 
@@ -924,6 +927,9 @@ function ipoDealFromNasdaq(row, bucket) {
   if (!row || !row.companyName) return null;
   const exchange = normalizeExchange(row.proposedExchange);
   const price = parseHumanNumber(row.proposedSharePrice);
+  const bandNums = String(row.proposedSharePrice || "").match(/\d+(?:\.\d+)?/g) || [];
+  const priceLow = price !== null ? price : bandNums.length ? Number(bandNums[0]) : null;
+  const priceHigh = price !== null ? price : bandNums.length ? Number(bandNums[bandNums.length - 1]) : null;
   const shares = parseHumanNumber(row.sharesOffered);
   const offerValue = parseHumanNumber(row.dollarValueOfSharesOffered);
   const filedDate = usDateToIso(row.filedDate);
@@ -954,9 +960,9 @@ function ipoDealFromNasdaq(row, bucket) {
     currency: "USD",
     status,
     phase,
-    priceLow: price,
-    priceHigh: price,
-    priceText: price !== null ? `$${price.toFixed(2)}` : "Not yet set",
+    priceLow,
+    priceHigh,
+    priceText: priceLow !== null ? (priceHigh !== null && priceHigh !== priceLow ? `$${priceLow.toFixed(2)} – $${priceHigh.toFixed(2)}` : `$${priceLow.toFixed(2)}`) : "Not yet set",
     shares,
     offerValue,
     offerValueEstimated: false,
@@ -4693,6 +4699,30 @@ async function companyRequest(url) {
   return { status: "error", message: "Unknown company view" };
 }
 
+/* ------------------------------------------------------------------ */
+/* IPO INTELLIGENCE — read-only API (see ipoWorker.js)                 */
+/* ------------------------------------------------------------------ */
+
+const ipoIntelApi = createIpoIntel({
+  cachedJson,
+  fetchJson,
+  toNumber,
+  ipoCalendar,
+  ipoIndia,
+  ipoPrice,
+  secTickerMap,
+  cuProfile,
+  cuOwnership,
+  cuGlobalProfile,
+  cuGlobalOwnership,
+  cuSearch,
+  cuFactRows,
+  cuCoreTokens,
+  currentUtcMonth,
+  CU_UA,
+  SEC_UA,
+});
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -4791,6 +4821,12 @@ export default {
         }
         if (view === "news") return json(await ipoNews(force, env));
         return json({ status: "error", message: "Unknown IPO view" }, 400);
+      }
+
+      if (url.pathname === "/api/ipo-intel") {
+        const out = await ipoIntelApi.request(url, env);
+        if (out && out.status === "error") return json(out, 400);
+        return json(out);
       }
 
       if (url.pathname === "/api/tariff") {

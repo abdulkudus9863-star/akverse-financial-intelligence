@@ -19,8 +19,10 @@ test("Tariff Intelligence is independent Section 7 after AKVERSE GLOBAL Section 
   assert.match(content, /\{ id: "global", label: "Global", index: "06"/);
   assert.match(content, /\{ id: "tariff-intelligence", label: "Tariff Intelligence", index: "07"/);
   assert.match(content, /\{ id: "company-universe", label: "Company Universe", index: "08"/);
-  assert.match(content, /\{ id: "about", label: "About", index: "09"/);
-  assert.match(ui, /tariffIntelligenceMarkup\(\),\s*\n\s*companyUniverseSection\(\),\s*\n\s*aboutSection\(\),/);
+  assert.match(content, /\{ id: "ipo-intelligence", label: "IPO Intelligence", index: "09"/);
+  assert.match(content, /\{ id: "about", label: "About", index: "10"/);
+  assert.match(ui, /tariffIntelligenceMarkup\(\),\s*\n\s*companyUniverseSection\(\),\s*\n\s*ipoIntelligenceSection\(\),\s*\n\s*aboutSection\(\),/);
+  assert.match(ui, /mountIpoIntelligence\(sectionsHost\)/);
   assert.match(tariff, /<section class="section tariff-section" id="tariff-intelligence" data-idx="7" data-route="\/tariff-intelligence"/);
   assert.match(tariff, /Explore the connections <em>behind global trade\.<\/em>/);
 });

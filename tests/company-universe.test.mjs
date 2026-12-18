@@ -313,8 +313,9 @@ test("Company Universe workspace is wired to the live company API with honest st
   const src = readFileSync(new URL("../src/companyUniverse.ts", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../src/ui.ts", import.meta.url), "utf8");
   const content = readFileSync(new URL("../src/content.ts", import.meta.url), "utf8");
-  assert.match(ui, /tariffIntelligenceMarkup\(\),\s*\n\s*companyUniverseSection\(\),\s*\n\s*aboutSection\(\),/);
+  assert.match(ui, /tariffIntelligenceMarkup\(\),\s*\n\s*companyUniverseSection\(\),\s*\n\s*ipoIntelligenceSection\(\),\s*\n\s*aboutSection\(\),/);
   assert.match(ui, /mountCompanyUniverse\(sectionsHost\)/);
+  assert.match(ui, /mountIpoIntelligence\(sectionsHost\)/);
   for (const view of ["search", "profile", "ownership", "compare"]) {
     assert.match(src, new RegExp(`/api/company\\?view=${view}`));
   }
@@ -328,7 +329,8 @@ test("Company Universe workspace is wired to the live company API with honest st
   assert.match(src, /not published by GLEIF/);
   assert.doesNotMatch(content, /workspace is not live yet/);
   assert.match(content, /\{ id: "company-universe", label: "Company Universe", index: "08"/);
-  assert.match(content, /\{ id: "about", label: "About", index: "09"/);
+  assert.match(content, /\{ id: "ipo-intelligence", label: "IPO Intelligence", index: "09"/);
+  assert.match(content, /\{ id: "about", label: "About", index: "10"/);
 });
 
 /* ---------- search ---------- */

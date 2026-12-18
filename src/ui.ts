@@ -15,6 +15,7 @@ import { MarketChart, type SubPanel } from "./chart";
 import { globalSectionMarkup, mountGlobalSection } from "./global";
 import { tariffIntelligenceMarkup, mountTariffIntelligence } from "./tariff";
 import { companyUniverseMarkup, mountCompanyUniverse } from "./companyUniverse";
+import { ipoIntelligenceMarkup, mountIpoIntelligence } from "./ipoIntelligence";
 import {
   getFeed,
   STATE_LABEL,
@@ -1494,12 +1495,16 @@ function companyUniverseSection(): string {
   return companyUniverseMarkup();
 }
 
+function ipoIntelligenceSection(): string {
+  return ipoIntelligenceMarkup();
+}
+
 function aboutSection(): string {
   return `
-  <section class="section" id="about" data-idx="9" aria-labelledby="about-title">
+  <section class="section" id="about" data-idx="10" aria-labelledby="about-title">
     <div class="section-inner">
       <div class="panel">
-        <div class="eyebrow">09 / About</div>
+        <div class="eyebrow">10 / About</div>
         <div class="about-wrap">
           <div>
             <h2 class="section-title" id="about-title">${ABOUT.heading.replace("CHARTS.", "<em>CHARTS.</em>")}</h2>
@@ -1724,6 +1729,7 @@ export function buildUI(studio: StudioHandles | null): void {
     globalSectionMarkup(),
     tariffIntelligenceMarkup(),
     companyUniverseSection(),
+    ipoIntelligenceSection(),
     aboutSection(),
   ].join("");
 
@@ -1731,6 +1737,7 @@ export function buildUI(studio: StudioHandles | null): void {
   mountGlobalSection(sectionsHost);
   mountTariffIntelligence(sectionsHost);
   mountCompanyUniverse(sectionsHost);
+  mountIpoIntelligence(sectionsHost);
 
   const footer = document.createElement("footer");
   footer.className = "site-foot";
@@ -1757,6 +1764,7 @@ export function buildUI(studio: StudioHandles | null): void {
       <div class="nav-sub" aria-label="Research sections">
         <a href="#global">AKVERSE Global</a>
         <a href="#company-universe">Company Universe</a>
+        <a href="/ipo-intelligence" data-route="/ipo-intelligence">IPO Intelligence</a>
         <a href="#journal">Research Journal</a>
         <a href="#global">News &amp; Economic Calendar</a>
       </div>
@@ -1815,7 +1823,7 @@ export function buildUI(studio: StudioHandles | null): void {
   const links = qsa(nav, "[data-nav]");
   const hud = document.getElementById("hud");
   const setActive = (id: string) => {
-    const topNavId = id === "indicators" ? "strategy" : id === "journal" || id === "company-universe" ? "global" : id === "tariff-intelligence" ? "market" : id;
+    const topNavId = id === "indicators" ? "strategy" : id === "journal" || id === "company-universe" || id === "ipo-intelligence" ? "global" : id === "tariff-intelligence" ? "market" : id;
     links.forEach((a) => a.classList.toggle("active", a.getAttribute("data-nav") === topNavId));
     const index = SECTIONS.findIndex((s) => s.id === id);
     if (index >= 0) {
@@ -1885,7 +1893,7 @@ export function buildUI(studio: StudioHandles | null): void {
         goTariffRoute(true);
         return;
       }
-      if (window.location.pathname === "/tariff-intelligence") {
+      if (window.location.pathname === "/tariff-intelligence" || window.location.pathname === "/ipo-intelligence") {
         window.history.pushState({}, "", navId === "home" ? "/" : `/#${navId}`);
       }
     }),
@@ -1909,8 +1917,51 @@ export function buildUI(studio: StudioHandles | null): void {
     if (document.readyState !== "complete") window.addEventListener("load", () => window.setTimeout(jump, 80), { once: true });
   };
   openTariffFromPath();
+  /* IPO Intelligence route (/ipo-intelligence) uses the same pattern. */
+  const jumpToIpo = () => {
+    const el = document.getElementById("ipo-intelligence");
+    if (!el) return;
+    const root = document.documentElement;
+    const prev = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY);
+    window.requestAnimationFrame(() => {
+      root.style.scrollBehavior = prev;
+    });
+  };
+  const goIpoRoute = (push: boolean) => {
+    if (push && window.location.pathname !== "/ipo-intelligence") {
+      window.history.pushState({ section: "ipo-intelligence" }, "", "/ipo-intelligence");
+    }
+    window.setTimeout(jumpToIpo, 60);
+    window.setTimeout(jumpToIpo, 500);
+  };
+  nav.querySelectorAll<HTMLAnchorElement>(".nav-sub a:not([data-route])").forEach((a) => {
+    a.addEventListener("click", () => {
+      const href = a.getAttribute("href") || "";
+      if ((window.location.pathname === "/tariff-intelligence" || window.location.pathname === "/ipo-intelligence") && href.startsWith("#")) {
+        window.history.pushState({}, "", href === "#home" ? "/" : `/${href}`);
+      }
+    });
+  });
+  nav.querySelectorAll<HTMLAnchorElement>('[data-route="/ipo-intelligence"]').forEach((a) => {
+    a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      closeNav();
+      goIpoRoute(true);
+    });
+  });
+  const openIpoFromPath = () => {
+    if (window.location.pathname.replace(/\/+$/, "") !== "/ipo-intelligence") return;
+    window.dispatchEvent(new Event("akverse:ipo-intel-route"));
+  };
+  if (document.readyState !== "complete") window.addEventListener("load", openIpoFromPath, { once: true });
   window.addEventListener("popstate", () => {
     if (window.location.pathname.replace(/\/+$/, "") === "/tariff-intelligence") goTariffRoute(false);
+    if (window.location.pathname.replace(/\/+$/, "") === "/ipo-intelligence") {
+      goIpoRoute(false);
+      openIpoFromPath();
+    }
   });
 
   /* ---------------- monitors ---------------- */
@@ -2330,6 +2381,7 @@ function setupMobileNav(nav: HTMLElement, toggle: HTMLElement | null, scrim: HTM
     journal: "more",
     "tariff-intelligence": "more",
     "company-universe": "more",
+    "ipo-intelligence": "more",
     about: "more",
   };
   const io = new IntersectionObserver(

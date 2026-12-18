@@ -11,6 +11,7 @@ Cloudflare Worker  worker.js  ── static assets (dist/ via ASSETS)
         │     /api/ipo (calendar, india, overview, news, px, sec),
         │     /api/tariff (overview, country, bilateral, product, policy, agreements),
         │     /api/company (search, profile, ownership, compare),
+        │     /api/ipo-intel (radar, search, profile, ownership, performance, ai),
         │     /api/wb, /api/health, /api/sync/status
         │
         └── Private write route (SYNC_TOKEN required)
@@ -48,6 +49,7 @@ GitHub Actions (cron every 10 min)  ──  one job per module, own concurrency 
 | `src/ecoIntel.ts`, `src/eco.css` | Global Economic Intelligence panel: TradingView calendar, actuals, countdowns, 11 zones, 60-second refresh (shared by live and historical modes). See `docs/ECONOMIC_INTELLIGENCE.md` for known limits |
 | `src/tariff.ts`, `src/tariff.css`, `src/tariffData.ts` | Tariff Intelligence (Section 7, route `/tariff-intelligence`): custom SVG 2D world map, trade routes, country/bilateral panels, product/HS explorer, policy monitor, agreements, impact lab. Read-only APIs only. See `docs/TARIFF_INTELLIGENCE.md` |
 | `src/companyUniverse.ts`, `src/companyUniverse.css` | Company Universe (Section 8, before About): live company search across SEC EDGAR and global Yahoo Finance listings, SEC profiles and XBRL financials, global price, annual reported financials from Yahoo Finance and GLEIF registry profiles, recent SEC filings, GLEIF ownership and subsidiary graph/explorer, SEC comparison of up to three companies and local watchlists. Events and AI research are still labelled coming soon. See `docs/COMPANY_UNIVERSE.md` |
+| `src/ipoIntelligence.ts`, `src/ipoIntelligence.css`, `ipoWorker.js` | IPO Intelligence (Section 9, route `/ipo-intelligence`): Market Radar, unified search, 12-part IPO profile, subscription, fundamentals/valuation, ownership, listing performance, risk & documents, transparent score, retrieval-based AI analyst, Compare Lab and local workspace. Backend logic lives in `ipoWorker.js` (`createIpoIntel`), wired from `worker.js` and listed in `sites.manifest.json`. See `docs/IPO_INTELLIGENCE.md` |
 | `public/geo/countries-50m.geojson`, `public/geo/tariff-countries.json`, `public/data/tariff-reference.json` | Natural Earth boundaries, country metadata, and last-known tariff snapshot fallback for Tariff Intelligence |
 | `src/providers.ts` | Typed HTTP client for the read APIs |
 | `src/ui.ts`, `src/market.ts`, `src/chart.ts`, `src/content.ts`, `src/sniperSource.ts`, `src/indicators.ts`, `src/styles.css` | Studio UI, charts, research content |
@@ -93,6 +95,23 @@ Company Universe (Section 8)
 
 Every company API response is read-only (`writes: 0`). No D1 table is created
 or written. Comparison slots and watchlists live in browser `localStorage` only.
+
+## IPO Intelligence data flow
+
+```
+IPO Intelligence (Section 9, /ipo-intelligence)
+   ├── GET /api/ipo-intel?view=radar        Nasdaq calendar window (D1 or live) + NSE issues
+   ├── GET /api/ipo-intel?view=search       loaded deals + Company Universe search
+   ├── GET /api/ipo-intel?view=profile      deal + SEC EDGAR / Yahoo company + financials + valuation + docs + score
+   ├── GET /api/ipo-intel?view=ownership    GLEIF control links (separate light request)
+   ├── GET /api/ipo-intel?view=performance  Yahoo daily chart + benchmark (separate light request)
+   └── GET /api/ipo-intel?view=ai           retrieval-based answer from the loaded profile
+```
+
+Every IPO Intelligence response is read-only (`writes: 0`). No D1 table is
+created or written. Personal lists live in browser `localStorage` only. The
+profile is split into three requests to stay under the 20-subrequest limit of
+the preview Worker.
 
 ## Notes on the missing modules
 
