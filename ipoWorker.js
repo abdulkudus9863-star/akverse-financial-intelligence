@@ -14,6 +14,8 @@ export function createIpoIntel(deps) {
     ipoCalendar,
     ipoIndia,
     ipoPrice,
+    nseIpoSubscription,
+    ipoSubscriptionHistory,
     secTickerMap,
     cuProfile,
     cuOwnership,
@@ -571,11 +573,103 @@ export function createIpoIntel(deps) {
     };
   }
 
+  /** Builds the Subscription Intelligence block from NSE category-wise bid details and stored daily snapshots. */
+  async function buildSubscription(deal, isIndia, env) {
+    const subValue = deal.subscription != null && Number.isFinite(Number(deal.subscription)) ? Number(deal.subscription) : null;
+    const fallbackCategories = ["Retail", "QIB", "NII", "Employee", "Shareholder"].map((name) => ({
+      key: name.toLowerCase(),
+      name,
+      value: null,
+      sharesOffered: null,
+      sharesBid: null,
+      note: isIndia ? "Not published for this issue in the NSE bid details." : "The Nasdaq IPO calendar does not publish subscription demand for US listings.",
+    }));
+    if (!isIndia) {
+      return {
+        available: false,
+        total: subValue,
+        unit: "times subscribed",
+        status: subValue != null ? "delayed" : "unavailable",
+        statusLabel: "The Nasdaq IPO calendar does not publish subscription demand for US listings.",
+        source: deal.source,
+        sourceUrl: deal.sourceUrl,
+        fetchedAt: deal.fetchedAt,
+        categories: fallbackCategories,
+        consolidated: { available: false, total: null, categories: [] },
+        history: [],
+        historyNote: "Day-wise subscription history is not available for US listings.",
+        comparisonNote: "Subscription comparison with other IPOs is shown in the Compare Lab when those IPOs also publish a subscription figure.",
+      };
+    }
+    const ticker = String(deal.ticker || "").toUpperCase();
+    let nse = null;
+    if (ticker) {
+      try {
+        nse = await nseIpoSubscription(ticker);
+      } catch {
+        nse = null;
+      }
+    }
+    const history = await ipoSubscriptionHistory(deal.id, env).catch(() => []);
+    const connected = nse && nse.status === "connected";
+    const nseData = connected ? nse.nse || {} : {};
+    const consData = connected ? nse.consolidated || {} : {};
+    const total = nseData.total != null ? nseData.total : subValue;
+    const categories = connected && Array.isArray(nseData.categories) && nseData.categories.length
+      ? nseData.categories.map((c) => ({
+          key: c.key,
+          name: c.name,
+          value: c.value,
+          sharesOffered: c.sharesOffered,
+          sharesBid: c.sharesBid,
+          note: c.value != null ? "NSE bid details (NSE only)." : "Not published for this issue in the NSE bid details.",
+        }))
+      : fallbackCategories;
+    const consCategories = connected && Array.isArray(consData.categories) && consData.categories.length
+      ? consData.categories.map((c) => ({
+          key: c.key,
+          name: c.name,
+          value: c.value,
+          sharesOffered: c.sharesOffered,
+          sharesBid: c.sharesBid,
+          note: c.value != null ? "NSE + BSE consolidated bid details." : "Not published for this issue in the consolidated bid details.",
+        }))
+      : [];
+    const available = total != null || categories.some((c) => c.value != null);
+    const consolidatedAvailable = consData.total != null || consCategories.some((c) => c.value != null);
+    const sourceUrl = (nse && nse.sourceUrl) || `https://www.nseindia.com/market-data/issue-information?series=EQ&symbol=${encodeURIComponent(ticker)}&type=Active`;
+    const fetchedAt = (nse && nse.fetchedAt) || deal.fetchedAt;
+    const historyNote = history.length
+      ? `Daily snapshots recorded by the AKVERSE sync job from the NSE feed (latest snapshot per day, India time). NSE does not publish a day-wise history API, so days before ${history[0].date} are not shown.`
+      : "No daily snapshots are stored yet for this issue. NSE does not publish a day-wise history API; the AKVERSE sync job records one snapshot per day while an issue is open, so daily demand appears after the first sync run.";
+    return {
+      available,
+      total,
+      unit: "times subscribed",
+      status: available ? "delayed" : "unavailable",
+      statusLabel: available
+        ? "NSE category-wise bid details fetched at the time shown. This is a delayed snapshot, not a live stream."
+        : (nse && nse.message) || "The NSE feed returned no subscription figure for this issue yet.",
+      source: connected ? nse.source : "NSE India issue information (ipo-detail)",
+      sourceUrl,
+      fetchedAt,
+      categories,
+      consolidated: {
+        available: consolidatedAvailable,
+        total: consData.total != null ? consData.total : null,
+        categories: consCategories,
+      },
+      history,
+      historyNote,
+      comparisonNote: "Subscription comparison with other IPOs is shown in the Compare Lab when those IPOs also publish a subscription figure.",
+    };
+  }
+
   async function profile(id, env) {
     if (!/^[A-Za-z0-9_.\-]{2,120}$/.test(String(id || ""))) {
       return { status: "error", message: "id must be a valid IPO deal id" };
     }
-    return cachedJson(`ipo-intel:profile:${id}`, 30 * 60_000, false, async () => {
+    return cachedJson(`ipo-intel:profile:${id}`, 10 * 60_000, false, async () => {
       const found = await findDeal(id, env);
       if (!found) {
         return {
@@ -668,29 +762,7 @@ export function createIpoIntel(deps) {
       const val = valuation(deal, fin);
 
       /* ---------- subscription ---------- */
-      const subValue = deal.subscription != null && Number.isFinite(Number(deal.subscription)) ? Number(deal.subscription) : null;
-      const subscription = {
-        available: subValue != null,
-        total: subValue,
-        unit: "times subscribed",
-        status: subValue != null ? "delayed" : "unavailable",
-        statusLabel: subValue != null
-          ? "Latest total subscription published in the NSE feed at the fetch time shown. This is a delayed snapshot, not a live stream."
-          : isIndia
-            ? "The NSE feed returned no subscription figure for this issue yet."
-            : "The Nasdaq IPO calendar does not publish subscription demand for US listings.",
-        source: deal.source,
-        sourceUrl: deal.sourceUrl,
-        fetchedAt: deal.fetchedAt,
-        categories: ["Retail", "QIB", "NII", "Employee", "Shareholder"].map((name) => ({
-          name,
-          value: null,
-          note: "Category-wise subscription is not published in the connected feed. Read the NSE/BSE subscription page linked in Documents.",
-        })),
-        history: [],
-        historyNote: "Day-wise subscription history is not stored or published in the connected feed, so no history chart is drawn.",
-        comparisonNote: "Subscription comparison with other IPOs is shown in the Compare Lab when those IPOs also publish a subscription figure.",
-      };
+      const subscription = await buildSubscription(deal, isIndia, env);
 
       /* ---------- ownership (loaded separately in the Ownership tab) ---------- */
       const ownership = {
@@ -801,6 +873,7 @@ export function createIpoIntel(deps) {
         sources.push({ name: "Yahoo Finance listing and annual fundamentals", url: `https://finance.yahoo.com/quote/${encodeURIComponent(ysym)}`, status: "connected", fetchedAt: yahoo.fetchedAt || "", role: "Company listing, annual financials and price" });
       }
       if (!isIndia) sources.push({ name: "SEC EDGAR full-text search", url: "https://www.sec.gov/edgar/search/", status: edgarStatus === "connected" ? "connected" : "unavailable", fetchedAt: new Date().toISOString(), role: "DRHP/RHP equivalent documents" });
+      if (isIndia && subscription.available) sources.push({ name: subscription.source, url: subscription.sourceUrl, status: "delayed", fetchedAt: subscription.fetchedAt || "", role: "Category-wise and daily subscription" });
       return {
         status: "connected",
         view: "profile",
@@ -838,6 +911,21 @@ export function createIpoIntel(deps) {
           "Nothing here is investment advice. Check the official DRHP/RHP/prospectus before any decision.",
         ],
       };
+    });
+  }
+
+  /** Subscription Intelligence for one IPO (separate light request, fresh NSE snapshot). */
+  async function subscriptionView(id, env) {
+    if (!/^[A-Za-z0-9_.\-]{2,120}$/.test(String(id || ""))) return { status: "error", message: "id must be a valid IPO deal id" };
+    return cachedJson(`ipo-intel:sub:${id}`, 3 * 60_000, false, async () => {
+      const found = await findDeal(id, env);
+      if (!found) return { status: "not-found", view: "subscription", fetchedAt: new Date().toISOString(), writes: 0, message: "No IPO deal with this id is in the loaded calendar window or the NSE feed." };
+      const deal = found.deal;
+      const subscription = await buildSubscription(deal, deal.countryIso === "IND", env);
+      const sources = subscription.available
+        ? [{ name: subscription.source, url: subscription.sourceUrl, status: "delayed", fetchedAt: subscription.fetchedAt || "", role: "Category-wise and daily subscription" }]
+        : [{ name: "NSE India issue information", url: subscription.sourceUrl || "https://www.nseindia.com/market-data/all-upcoming-issues-ipo", status: "unavailable", fetchedAt: new Date().toISOString(), role: "No subscription figure returned" }];
+      return { status: "connected", view: "subscription", fetchedAt: new Date().toISOString(), writes: 0, id: deal.id, subscription, sources };
     });
   }
 
@@ -1191,11 +1279,25 @@ export function createIpoIntel(deps) {
       }
     } else if (has(/investigate|before.*decid|what should|checklist|due diligence/)) {
       answer = `Before deciding, check these items for ${deal.name}: (1) read the DRHP/RHP/prospectus risk factors and use of proceeds; (2) check the fresh issue versus OFS split and promoter dilution; (3) check the shareholding pattern, anchor investors and lock-in periods; (4) check the revenue, profit, margin, debt and cash-flow trend across years; (5) compare valuation multiples with listed peers; (6) check litigation, related-party transactions and customer/supplier concentration; (7) check subscription demand and listing terms. Items not in the connected feeds are marked unavailable and linked to the official documents.`;
+    } else if (has(/subscription|subscribed|oversubscrib|qib|nii|retail|demand/)) {
+      const s = p.subscription || {};
+      if (s.available) {
+        const catLine = (s.categories || []).filter((c) => c.value != null).map((c) => `${c.name} ${fmtNum(c.value)}×`).join(", ");
+        const hist = s.history || [];
+        facts.push(`Total subscription: ${fmtNum(s.total)}× (${s.source || "NSE India"}).`);
+        if (catLine) facts.push(`Category-wise subscription: ${catLine}.`);
+        if (s.consolidated && s.consolidated.available) facts.push(`Consolidated (NSE + BSE) total: ${fmtNum(s.consolidated.total)}×.`);
+        if (hist.length) facts.push(`Daily snapshots: ${hist.map((h) => `${h.date} ${h.total != null ? `${fmtNum(h.total)}×` : "—"}`).join("; ")}.`);
+        answer = `${deal.name} subscription demand: total ${fmtNum(s.total)}× (${s.statusLabel || "NSE snapshot"}). ${catLine ? `Category-wise: ${catLine}.` : "Category-wise figures were not returned for this issue."} ${hist.length ? `Daily snapshots recorded: ${hist.length} day(s), latest ${hist[hist.length - 1].date} at ${fmtNum(hist[hist.length - 1].total)}×.` : "No daily snapshots are stored yet."} ${s.historyNote || ""}`;
+        cite(s.source || "NSE India", s.sourceUrl || "", s.fetchedAt || "");
+      } else {
+        answer = `No subscription demand is available from the connected sources for ${deal.name}. ${s.statusLabel || ""}`;
+      }
     } else if (has(/simple|explain|what is|overview|this ipo|summary/)) {
       facts.push(`${deal.name} (${deal.ticker || "no ticker"}) — ${deal.exchange || "exchange not published"}, ${deal.country || ""}.`);
       facts.push(`Stage: ${deal.stageLabel}. Price band: ${priceLine}. Issue size: ${issueSize}.`);
       facts.push(`Dates: ${[deal.openDate && `opens ${deal.openDate}`, deal.closeDate && `closes ${deal.closeDate}`, deal.listingDate && `listed/priced ${deal.listingDate}`, deal.expectedDate && `expected ${deal.expectedDate}`].filter(Boolean).join("; ") || "not published in the connected feed"}.`);
-      answer = `${deal.name} is ${deal.stageLabel === "LISTED" || deal.stageLabel === "RECENTLY LISTED" ? "a listed" : "an"} IPO on ${deal.exchange || "the exchange"} (${deal.country || "country not published"}). Status: ${deal.stageLabel}. Price band: ${priceLine}. Issue size: ${issueSize}. Financial statements: ${fin.available ? `available from ${fin.provider}` : "not available from the connected sources"}. ${p.subscription.available ? `Latest total subscription: ${p.subscription.total.toFixed(2)} times (NSE snapshot).` : "No subscription figure is available."} ${p.performance.available && p.performance.currentPrice != null ? `Latest price ${fmtNum(p.performance.currentPrice)} ${p.performance.currency} (${p.performance.priceStatusLabel}).` : ""}`;
+      answer = `${deal.name} is ${deal.stageLabel === "LISTED" || deal.stageLabel === "RECENTLY LISTED" ? "a listed" : "an"} IPO on ${deal.exchange || "the exchange"} (${deal.country || "country not published"}). Status: ${deal.stageLabel}. Price band: ${priceLine}. Issue size: ${issueSize}. Financial statements: ${fin.available ? `available from ${fin.provider}` : "not available from the connected sources"}. ${p.subscription.available ? `Latest total subscription: ${p.subscription.total.toFixed(2)} times (NSE snapshot).${(p.subscription.categories || []).some((c) => c.value != null) ? ` Category-wise: ${(p.subscription.categories || []).filter((c) => c.value != null).map((c) => `${c.name} ${fmtNum(c.value)}×`).join(", ")}.` : ""}` : "No subscription figure is available."} ${p.performance.available && p.performance.currentPrice != null ? `Latest price ${fmtNum(p.performance.currentPrice)} ${p.performance.currency} (${p.performance.priceStatusLabel}).` : ""}`;
       cite(deal.source || "IPO feed", deal.sourceUrl || "", deal.fetchedAt);
     } else {
       answer = `I can answer from the loaded data for ${deal.name}: overview, profitability, financial summary, valuation, risks, fresh issue/OFS, anchor investors/shareholding, documents (RHP/S-1), and what to investigate. I do not use a generative model, so I only state facts, calculations and gaps from the connected sources. Try one of the suggested questions.`;
@@ -1240,10 +1342,12 @@ export function createIpoIntel(deps) {
         if (!id) return { status: "error", message: "id is required" };
         return await profile(id, env);
       }
-      if (view === "ownership" || view === "performance") {
+      if (view === "ownership" || view === "performance" || view === "subscription") {
         const id = (url.searchParams.get("id") || "").trim();
         if (!id) return { status: "error", message: "id is required" };
-        return view === "ownership" ? await ownershipView(id, env) : await performanceView(id, env);
+        if (view === "ownership") return await ownershipView(id, env);
+        if (view === "performance") return await performanceView(id, env);
+        return await subscriptionView(id, env);
       }
       if (view === "ai") {
         const id = (url.searchParams.get("id") || "").trim();

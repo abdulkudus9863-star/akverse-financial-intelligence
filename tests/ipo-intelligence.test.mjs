@@ -1,7 +1,58 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import worker from "../worker.js";
+
+/* ---------- D1 shim over in-memory SQLite (read-only for page requests) ---------- */
+const sqlite = new DatabaseSync(":memory:");
+class Stmt {
+  constructor(sql, args = []) {
+    this.sql = sql;
+    this.args = args;
+  }
+  bind(...args) {
+    return new Stmt(this.sql, args);
+  }
+  async all() {
+    return { results: sqlite.prepare(this.sql).all(...this.args), success: true };
+  }
+  async first() {
+    const row = sqlite.prepare(this.sql).get(...this.args);
+    return row === undefined ? null : row;
+  }
+  async run() {
+    const r = sqlite.prepare(this.sql).run(...this.args);
+    return { success: true, meta: { changes: Number(r.changes) } };
+  }
+}
+const DB = {
+  prepare(sql) {
+    return new Stmt(sql);
+  },
+  async batch(stmts) {
+    const out = [];
+    sqlite.exec("BEGIN");
+    try {
+      for (const s of stmts) out.push(await s.run());
+      sqlite.exec("COMMIT");
+    } catch (e) {
+      sqlite.exec("ROLLBACK");
+      throw e;
+    }
+    return out;
+  },
+};
+sqlite.exec(`CREATE TABLE IF NOT EXISTS ipo_subscription_daily (
+  deal_id TEXT NOT NULL, date TEXT NOT NULL, symbol TEXT, name TEXT,
+  total REAL, qib REAL, nii REAL, retail REAL, employee REAL, shareholder REAL,
+  consolidated_total REAL, categories_json TEXT, consolidated_json TEXT,
+  source TEXT, source_url TEXT, fetched_at TEXT, updated_at TEXT,
+  PRIMARY KEY (deal_id, date)
+)`);
+const insertSnap = sqlite.prepare("INSERT INTO ipo_subscription_daily (deal_id, date, symbol, name, total, qib, nii, retail, employee, shareholder, consolidated_total, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+insertSnap.run("in-ATOM", "2026-12-16", "ATOM", "Atom Test Limited", 1.5, 2.0, 1.2, 1.1, null, null, 1.6, "2026-12-16T12:00:00.000Z");
+insertSnap.run("in-ATOM", "2026-12-17", "ATOM", "Atom Test Limited", 2.21, 3.0, 4.0, 2.0, 0.5, null, 2.2, "2026-12-17T12:00:00.000Z");
 
 /* ---------- mocked public providers ---------- */
 const jsonRes = (obj, status = 200) => ({
@@ -118,6 +169,28 @@ const nseCurrent = () => [
   },
 ];
 
+const nseDetail = () => ({
+  companyName: "Atom Test Limited",
+  metaInfo: { symbol: "ATOM" },
+  bidDetails: [
+    { category: "Qualified Institutional Buyers(QIBs)", noOfSharesOffered: "300000", noOfsharesBid: "900000", noOfTime: "3.0" },
+    { category: "Non Institutional Investors", noOfSharesOffered: "150000", noOfsharesBid: "600000", noOfTime: "4.0" },
+    { category: "Retail Individual Investors(RIIs)", noOfSharesOffered: "350000", noOfsharesBid: "700000", noOfTime: "2.0" },
+    { category: "Employees", noOfSharesOffered: "20000", noOfsharesBid: "10000", noOfTime: "0.5" },
+    { category: "Total", noOfSharesOffered: "1000000", noOfsharesBid: "2210000", noOfTime: "2.21" },
+  ],
+  activeCat: {
+    dataList: [
+      { category: "Category", noOfShareOffered: "No.of shares offered/reserved", noOfSharesBid: "No. of shares bid for", noOfTotalMeant: "No. of times of total meant for the category" },
+      { category: "Qualified Institutional Buyers(QIBs)", noOfShareOffered: "300000", noOfSharesBid: "900000", noOfTotalMeant: "3.0" },
+      { category: "Non Institutional Investors", noOfShareOffered: "150000", noOfSharesBid: "600000", noOfTotalMeant: "4.0" },
+      { category: "Retail Individual Investors(RIIs)", noOfShareOffered: "350000", noOfSharesBid: "700000", noOfTotalMeant: "2.0" },
+      { category: "Total", noOfShareOffered: "1000000", noOfSharesBid: "2200000", noOfTotalMeant: "2.2" },
+    ],
+  },
+  issueInfo: { dataList: [] },
+});
+
 const yahooChart = (prices, extra = {}) => ({
   chart: {
     result: [
@@ -140,6 +213,7 @@ globalThis.fetch = async (rawUrl) => {
   if (u.startsWith("https://www.nseindia.com/market-data/") ) return htmlRes("<html>nse</html>");
   if (u.includes("/api/ipo-current-issue")) return jsonRes(nseCurrent());
   if (u.includes("/api/all-upcoming-issues")) return jsonRes([]);
+  if (u.includes("/api/ipo-detail?symbol=ATOM")) return jsonRes(nseDetail());
   if (u.includes("company_tickers.json")) return jsonRes({ 0: { cik_str: 9000001, ticker: "IPOX", title: "IPO Test Inc." } });
   if (u.includes("submissions/CIK0009000001.json")) return jsonRes(IPOX_SUB);
   if (u.includes("companyfacts/CIK0009000001.json")) return jsonRes(IPOX_FACTS);
@@ -171,7 +245,7 @@ globalThis.fetch = async (rawUrl) => {
   throw new Error("unexpected fetch " + u);
 };
 
-const env = { ASSETS: { fetch: async () => new Response("asset") } };
+const env = { DB, ASSETS: { fetch: async () => new Response("asset") } };
 async function call(path) {
   const res = await worker.fetch(new Request(`https://akverse.example${path}`), env);
   return { res, body: await res.json() };
@@ -311,11 +385,22 @@ test("NSE IPO profile shows real subscription, official document portals and hon
   assert.equal(body.status, "connected");
   assert.equal(body.deal.countryIso, "IND");
   assert.equal(body.subscription.available, true);
-  assert.equal(body.subscription.total, 5.25);
+  assert.equal(body.subscription.total, 2.21, "NSE category-wise detail total is used");
   assert.match(body.subscription.statusLabel, /delayed snapshot/);
-  assert.equal(body.subscription.categories.length, 5);
-  assert.ok(body.subscription.categories.every((c) => c.value === null));
-  assert.equal(body.subscription.history.length, 0);
+  assert.equal(body.subscription.categories.length, 4);
+  const cat = (name) => body.subscription.categories.find((c) => c.name === name);
+  assert.equal(cat("QIB").value, 3);
+  assert.equal(cat("NII").value, 4);
+  assert.equal(cat("Retail").value, 2);
+  assert.equal(cat("Employee").value, 0.5);
+  assert.equal(cat("QIB").sharesBid, 900000);
+  assert.equal(body.subscription.consolidated.available, true);
+  assert.equal(body.subscription.consolidated.total, 2.2);
+  assert.equal(body.subscription.history.length, 2, "stored daily snapshots are returned");
+  assert.equal(body.subscription.history[0].date, "2026-12-16");
+  assert.equal(body.subscription.history[1].total, 2.21);
+  assert.match(body.subscription.historyNote, /day-wise history API/);
+  assert.ok(body.sources.some((s) => /ipo-detail/.test(s.name)));
   assert.equal(body.financials.available, false);
   assert.match(body.financials.error, /No connected source|No annual/i);
   assert.equal(body.documents.status, "not-applicable");
@@ -327,6 +412,14 @@ test("NSE IPO profile shows real subscription, official document portals and hon
   assert.equal(body.score.overall, null, "no components are scored without data");
   assert.equal(body.score.completeness, 0);
   assert.equal(body.writes, 0);
+
+  const sub = await call("/api/ipo-intel?view=subscription&id=in-ATOM");
+  assert.equal(sub.res.status, 200);
+  assert.equal(sub.body.status, "connected");
+  assert.equal(sub.body.writes, 0);
+  assert.equal(sub.body.subscription.total, 2.21);
+  assert.equal(sub.body.subscription.categories.find((c) => c.name === "Retail").value, 2);
+  assert.equal(sub.body.subscription.history.length, 2);
 
   const own = await call("/api/ipo-intel?view=ownership&id=in-ATOM");
   assert.equal(own.res.status, 200);
@@ -367,6 +460,13 @@ test("retrieval-based IPO analyst answers from loaded data with citations and na
   assert.match(ind.body.answer, /No financial statements are available/i);
   assert.equal(ind.body.writes, 0);
 
+  const sub = await call(`/api/ipo-intel?view=ai&id=in-ATOM&q=${encodeURIComponent("What is the subscription demand by category?")}`);
+  assert.match(sub.body.answer, /QIB 3×/);
+  assert.match(sub.body.answer, /NII 4×/);
+  assert.match(sub.body.answer, /Retail 2×/);
+  assert.match(sub.body.answer, /Daily snapshots recorded: 2 day\(s\)/);
+  assert.ok(sub.body.citations.some((c) => /ipo-detail/.test(c.name)));
+
   const noQ = await call("/api/ipo-intel?view=ai&id=us-9001");
   assert.equal(noQ.res.status, 400);
 });
@@ -382,6 +482,8 @@ test("IPO Intelligence API rejects unknown views, missing ids and non-GET method
   assert.equal(noOwnId.res.status, 400);
   const noPerfId = await call("/api/ipo-intel?view=performance");
   assert.equal(noPerfId.res.status, 400);
+  const noSubId = await call("/api/ipo-intel?view=subscription");
+  assert.equal(noSubId.res.status, 400);
   const post = await worker.fetch(new Request("https://akverse.example/api/ipo-intel?view=radar", { method: "POST" }), env);
   assert.equal(post.status, 405);
   const body = await post.json();

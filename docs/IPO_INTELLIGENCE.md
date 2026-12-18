@@ -13,7 +13,7 @@ Tracker (`src/ipo.ts`, `/api/ipo`) and the D1 sync jobs are unchanged.
 | Market Radar | Upcoming, open, closing soon, recently closed, recently listed, listed, filed and withdrawn IPOs. Filters: status, board (Mainboard / SME), exchange, date range, issue size, sort, text. Paged 20 per page. | Nasdaq IPO calendar (stored months or live fallback) + NSE India issues |
 | Search | One search over IPO names, tickers, exchanges, issue types and related Company Universe companies. | Loaded calendar window + NSE + Company Universe search |
 | Profile | 12-part research profile: overview, issue details, company profile, financials, valuation, subscription, institutions, ownership, risk, documents, listing performance, AI. | `/api/ipo-intel?view=profile&id=` |
-| Subscription | Total subscription from NSE with source and fetch time. Retail/QIB/NII/employee/shareholder categories and day-wise history are shown as unavailable (not in the feed). | NSE feed via profile |
+| Subscription | NSE category-wise bid details (QIB, NII, Retail, Employee, Shareholder when published) with shares offered, shares bid and times subscribed; NSE + BSE consolidated categories; daily demand table and chart from stored daily snapshots. | `/api/ipo-intel?view=subscription&id=` + NSE `ipo-detail` + D1 `ipo_subscription_daily` |
 | Fundamentals | Annual revenue, gross profit, operating income, net income, EPS, assets, liabilities, equity, cash, free cash flow, shares, multi-year history, valuation (P/E, P/B, EV, EV/Sales at issue price). | SEC EDGAR XBRL (US) or Yahoo Finance annual fundamentals (global) |
 | Ownership | GLEIF legal entity, parent links and direct subsidiaries. Promoter/public/anchor/lock-in data is not in the feeds and is labelled unavailable. | `/api/ipo-intel?view=ownership&id=` |
 | Performance | Issue price, first daily close, listing gain/loss, current price, return since issue, benchmark (S&P 500 / NIFTY 50), daily close chart. Delayed daily data. | `/api/ipo-intel?view=performance&id=` |
@@ -29,26 +29,44 @@ Tracker (`src/ipo.ts`, `/api/ipo`) and the D1 sync jobs are unchanged.
 | --- | --- | --- |
 | Nasdaq IPO calendar (existing `ipoCalendar`) | US deals, dates, price band, shares, offer value | delayed snapshot or historical record |
 | NSE India issues (existing `ipoIndia`) | Open/forthcoming Indian issues, total subscription, issue type | delayed snapshot |
+| NSE India issue information (`/api/ipo-detail?symbol=`) | Category-wise bid details (NSE) and consolidated NSE + BSE categories for Indian IPOs | delayed snapshot |
+| D1 `ipo_subscription_daily` (written by the `india` sync job) | One category-wise snapshot per open Indian IPO per day (India time) for daily demand | stored snapshot |
 | SEC EDGAR submissions + XBRL company facts | US company profile, annual financials, filings | connected |
 | SEC EDGAR full-text search (`efts.sec.gov`) | S-1/F-1/424B/10-K document links | connected |
 | Yahoo Finance chart + fundamentals timeseries | Global company profile, annual financials, listing prices, benchmark | delayed / connected |
 | GLEIF | Legal entity, parent and subsidiary control links (no percentages) | connected |
 
 Not available from the connected feeds (shown as unavailable, never invented):
-SME board data, industry labels, lot size, registrar, category-wise and
-day-wise subscription, anchor investors, promoter/public shareholding,
-pre-IPO investors, lock-in periods, fresh-issue vs OFS split amounts, peer
-multiples, EBITDA, DRHP/RHP risk-text extraction, sector/board performance
-aggregates, historical score comparisons.
+SME board data, industry labels, lot size, registrar, anchor investors,
+promoter/public shareholding, pre-IPO investors, lock-in periods,
+fresh-issue vs OFS split amounts, peer multiples, EBITDA, DRHP/RHP risk-text
+extraction, sector/board performance aggregates, historical score comparisons.
+
+### Subscription data
+
+- Category-wise: NSE `ipo-detail?symbol=` returns `bidDetails` (NSE only) and
+  `activeCat` (NSE + BSE consolidated). The API reads the main rows only:
+  Qualified Institutional Buyers (QIB), Non Institutional Investors (NII),
+  Retail Individual Investors (Retail), Employees and Shareholders when the
+  issue publishes them, plus Total. Sub-category rows are not shown.
+- Day-wise: NSE does not publish a day-wise history API. The `india` sync job
+  records one snapshot per open Indian IPO per day (India time) in D1 table
+  `ipo_subscription_daily`, and the Subscription tab shows those stored days.
+  Days before the first stored snapshot are not shown or estimated. The table
+  is created by the sync job, not by page requests.
+- US listings: the Nasdaq calendar does not publish subscription demand, so
+  the Subscription tab stays unavailable for US IPOs.
 
 ## Subrequest budget
 
 The preview Worker allows 20 outbound subrequests per invocation. The profile
-is therefore split into three light requests: `profile` (core), `ownership`
-(GLEIF) and `performance` (prices + benchmark). The frontend loads ownership
-and performance when their tabs open (and for Compare columns). `findDeal`
-only queries the NSE feed for `in-` ids and only the 5-month calendar window
-for US ids.
+is therefore split into light requests: `profile` (core), `subscription`
+(fresh NSE category-wise snapshot, 3-minute cache), `ownership` (GLEIF) and
+`performance` (prices + benchmark). The frontend loads subscription, ownership
+and performance when their tabs open (and performance for Compare columns).
+`findDeal` only queries the NSE feed for `in-` ids and only the 5-month
+calendar window for US ids. The `india` sync job boots one NSE cookie and
+fetches `ipo-detail` for at most 8 open issues per run.
 
 ## Score method
 

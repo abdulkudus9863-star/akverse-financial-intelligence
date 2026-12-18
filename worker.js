@@ -1524,6 +1524,197 @@ function nseCookieFrom(res) {
   return list.map((c) => c.split(";")[0]).filter(Boolean).join("; ");
 }
 
+/* ---------------- NSE IPO category-wise subscription ---------------- */
+
+const NSE_ISSUE_INFO_BASE = "https://www.nseindia.com/market-data/issue-information";
+const SUBSCRIPTION_DAILY_SCHEMA = `CREATE TABLE IF NOT EXISTS ipo_subscription_daily (
+  deal_id TEXT NOT NULL, date TEXT NOT NULL, symbol TEXT, name TEXT,
+  total REAL, qib REAL, nii REAL, retail REAL, employee REAL, shareholder REAL,
+  consolidated_total REAL, categories_json TEXT, consolidated_json TEXT,
+  source TEXT, source_url TEXT, fetched_at TEXT, updated_at TEXT,
+  PRIMARY KEY (deal_id, date)
+)`;
+
+function nseNum(value) {
+  if (value === null || value === undefined) return null;
+  const s = String(value).replace(/,/g, "").trim();
+  if (!s || s === "-") return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function nseCategoryKey(category) {
+  const c = String(category || "").trim().toLowerCase();
+  if (c === "qualified institutional buyers(qibs)") return "qib";
+  if (c === "non institutional investors") return "nii";
+  if (c === "retail individual investors(riis)") return "retail";
+  if (c === "employees" || c === "employee") return "employee";
+  if (c === "shareholders" || c === "shareholder") return "shareholder";
+  if (c === "total") return "total";
+  return "";
+}
+
+/** Reads the main category rows only (QIB, NII, Retail, Employee, Shareholder, Total). */
+function parseNseCategoryRows(rows, valueKey, offeredKey, bidKey) {
+  const out = { total: null, totalSharesOffered: null, totalSharesBid: null, qib: null, nii: null, retail: null, employee: null, shareholder: null, categories: [] };
+  const labels = { qib: "QIB", nii: "NII", retail: "Retail", employee: "Employee", shareholder: "Shareholder" };
+  for (const r of rows || []) {
+    if (!r || !r.category) continue;
+    const key = nseCategoryKey(r.category);
+    if (!key) continue;
+    const value = nseNum(r[valueKey]);
+    const sharesOffered = nseNum(r[offeredKey]);
+    const sharesBid = nseNum(r[bidKey]);
+    if (key === "total") {
+      out.total = value;
+      out.totalSharesOffered = sharesOffered;
+      out.totalSharesBid = sharesBid;
+      continue;
+    }
+    out[key] = value;
+    out.categories.push({ key, name: labels[key], value, sharesOffered, sharesBid });
+  }
+  return out;
+}
+
+async function nseBootCookie() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const boot = await fetch("https://www.nseindia.com/market-data/all-upcoming-issues-ipo", {
+      signal: ctrl.signal,
+      headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml", "accept-language": "en-US,en;q=0.9" },
+      redirect: "follow",
+    });
+    return nseCookieFrom(boot);
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Fetches NSE issue information for one symbol: NSE bid details and NSE+BSE consolidated categories. */
+async function fetchNseIpoDetail(symbol, cookie) {
+  const sym = String(symbol || "").trim().toUpperCase();
+  if (!/^[A-Z0-9&\-]{1,24}$/.test(sym)) return null;
+  const ck = cookie != null ? cookie : await nseBootCookie();
+  const raw = await nseJson(`/api/ipo-detail?symbol=${encodeURIComponent(sym)}`, ck);
+  if (!raw || typeof raw !== "object") return null;
+  const nse = parseNseCategoryRows(raw.bidDetails, "noOfTime", "noOfSharesOffered", "noOfsharesBid");
+  const consolidated = parseNseCategoryRows((raw.activeCat && raw.activeCat.dataList) || [], "noOfTotalMeant", "noOfShareOffered", "noOfSharesBid");
+  const hasAny = nse.total != null || nse.categories.some((c) => c.value != null) || consolidated.total != null || consolidated.categories.some((c) => c.value != null);
+  return {
+    status: hasAny ? "connected" : "unavailable",
+    symbol: sym,
+    name: raw.companyName || sym,
+    fetchedAt: new Date().toISOString(),
+    source: "NSE India issue information (ipo-detail)",
+    sourceUrl: `${NSE_ISSUE_INFO_BASE}?series=EQ&symbol=${encodeURIComponent(sym)}&type=Active`,
+    nse,
+    consolidated,
+  };
+}
+
+/** Cached NSE category-wise subscription for page requests (no D1 writes). */
+async function nseIpoSubscription(symbol) {
+  const sym = String(symbol || "").trim().toUpperCase();
+  if (!sym) return null;
+  return cachedJson(`nse-ipo-sub:${sym}`, 3 * 60_000, false, async () => {
+    try {
+      const detail = await fetchNseIpoDetail(sym);
+      return detail || { status: "unavailable", symbol: sym, fetchedAt: new Date().toISOString(), message: "NSE returned no bid details for this symbol." };
+    } catch (err) {
+      return { status: "unavailable", symbol: sym, fetchedAt: new Date().toISOString(), message: String((err && err.message) || err) };
+    }
+  });
+}
+
+/** Daily subscription snapshots stored by the sync job (read-only here). */
+async function ipoSubscriptionHistory(dealId, env) {
+  const db = await ipoDb(env);
+  if (!db) return [];
+  try {
+    const res = await db
+      .prepare("SELECT date, total, qib, nii, retail, employee, shareholder, consolidated_total, fetched_at FROM ipo_subscription_daily WHERE deal_id = ? ORDER BY date ASC LIMIT 90")
+      .bind(dealId)
+      .all();
+    return (res.results || []).map((r) => ({
+      date: r.date,
+      total: r.total == null ? null : Number(r.total),
+      qib: r.qib == null ? null : Number(r.qib),
+      nii: r.nii == null ? null : Number(r.nii),
+      retail: r.retail == null ? null : Number(r.retail),
+      employee: r.employee == null ? null : Number(r.employee),
+      shareholder: r.shareholder == null ? null : Number(r.shareholder),
+      consolidatedTotal: r.consolidated_total == null ? null : Number(r.consolidated_total),
+      fetchedAt: r.fetched_at || "",
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function istDay(date = new Date()) {
+  return new Date(date.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/** Sync job step: stores one NSE category-wise snapshot per open Indian IPO per day (India time). */
+async function syncIndiaSubscription(db, deals) {
+  const today = istDay();
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400_000).toISOString().slice(0, 10);
+  const targets = (deals || [])
+    .filter((d) => d && d.ticker && (d.status === "open" || (d.closeDate && d.closeDate >= yesterday)))
+    .slice(0, 8);
+  if (!targets.length) return { count: 0, changed: 0 };
+  await db.prepare(SUBSCRIPTION_DAILY_SCHEMA).run();
+  const cookie = await nseBootCookie();
+  let count = 0;
+  let changed = 0;
+  for (const d of targets) {
+    try {
+      const detail = await fetchNseIpoDetail(d.ticker, cookie);
+      if (!detail || detail.status !== "connected") continue;
+      count += 1;
+      const nse = detail.nse || {};
+      const cons = detail.consolidated || {};
+      const prev = await db.prepare("SELECT * FROM ipo_subscription_daily WHERE deal_id = ? AND date = ?").bind(d.id, today).first();
+      const next = {
+        total: nse.total,
+        qib: nse.qib,
+        nii: nse.nii,
+        retail: nse.retail,
+        employee: nse.employee,
+        shareholder: nse.shareholder,
+        consolidated_total: cons.total,
+        categories_json: JSON.stringify(nse.categories || []),
+        consolidated_json: JSON.stringify(cons.categories || []),
+      };
+      if (
+        prev &&
+        prev.total === next.total &&
+        prev.qib === next.qib &&
+        prev.nii === next.nii &&
+        prev.retail === next.retail &&
+        prev.employee === next.employee &&
+        prev.shareholder === next.shareholder &&
+        prev.consolidated_total === next.consolidated_total
+      ) continue;
+      await db
+        .prepare(
+          "INSERT INTO ipo_subscription_daily (deal_id, date, symbol, name, total, qib, nii, retail, employee, shareholder, consolidated_total, categories_json, consolidated_json, source, source_url, fetched_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(deal_id, date) DO UPDATE SET symbol = excluded.symbol, name = excluded.name, total = excluded.total, qib = excluded.qib, nii = excluded.nii, retail = excluded.retail, employee = excluded.employee, shareholder = excluded.shareholder, consolidated_total = excluded.consolidated_total, categories_json = excluded.categories_json, consolidated_json = excluded.consolidated_json, source = excluded.source, source_url = excluded.source_url, fetched_at = excluded.fetched_at, updated_at = excluded.updated_at",
+        )
+        .bind(d.id, today, d.ticker, d.name || "", next.total, next.qib, next.nii, next.retail, next.employee, next.shareholder, next.consolidated_total, next.categories_json, next.consolidated_json, detail.source, detail.sourceUrl, detail.fetchedAt, new Date().toISOString())
+        .run();
+      changed += 1;
+    } catch (err) {
+      if (err && err.code === "WRITE_BUDGET") throw err;
+      /* one failed symbol does not stop the others */
+    }
+  }
+  return { count, changed };
+}
+
 function parseRupeeBand(text) {
   const nums = String(text || "").match(/\d+(?:\.\d+)?/g);
   if (!nums || !nums.length) return { low: null, high: null };
@@ -1597,8 +1788,17 @@ async function syncIndiaToDb(db) {
     const fetchedAt = value.fetchedAt || new Date().toISOString();
     const changed = await dbSyncDeals(db, { month, deals: value.deals, fetchedAt, scope: "india" });
     await dbSetState(db, "india", { status: "stored", fetchedAt, month, count: value.deals.length });
-    if (changed > 0) await dbLog(db, "india", "NSE open and forthcoming", "ok", `Stored ${value.deals.length} issues for ${month} (${changed} rows changed)`, value.deals.length, startedAt, Date.now() - t0);
-    return { ...value, stored: true, changed };
+    let subscriptionSnapshots = { count: 0, changed: 0 };
+    try {
+      subscriptionSnapshots = await syncIndiaSubscription(db, value.deals);
+    } catch (err) {
+      if (err && err.code === "WRITE_BUDGET") throw err;
+      subscriptionSnapshots = { count: 0, changed: 0, error: String((err && err.message) || err) };
+    }
+    if (changed > 0 || subscriptionSnapshots.changed > 0) {
+      await dbLog(db, "india", "NSE open and forthcoming", "ok", `Stored ${value.deals.length} issues for ${month} (${changed} rows changed, ${subscriptionSnapshots.changed} subscription snapshots)`, value.deals.length, startedAt, Date.now() - t0);
+    }
+    return { ...value, stored: true, changed, subscriptionSnapshots };
   } catch (err) {
     if (err && err.code === "WRITE_BUDGET") throw err;
     const message = String((err && err.message) || err);
@@ -2661,7 +2861,7 @@ async function runSyncRequest(env, stage, opts = {}) {
       const fail = await dbGetState(db, "fail:india");
       if (fail && fail.at && nowMs - Date.parse(fail.at) < IPO_RETRY_BACKOFF) return "";
       const v = await syncIndiaToDb(db);
-      return `${v.deals.length} issues, ${v.changed} changed`;
+      return `${v.deals.length} issues, ${v.changed} changed, ${(v.subscriptionSnapshots && v.subscriptionSnapshots.changed) || 0} subscription snapshots`;
     });
   }
   if ((stage === "news" || stage === "all") && !stopped) {
@@ -4710,6 +4910,8 @@ const ipoIntelApi = createIpoIntel({
   ipoCalendar,
   ipoIndia,
   ipoPrice,
+  nseIpoSubscription,
+  ipoSubscriptionHistory,
   secTickerMap,
   cuProfile,
   cuOwnership,

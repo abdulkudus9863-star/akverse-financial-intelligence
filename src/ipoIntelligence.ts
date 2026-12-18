@@ -261,8 +261,8 @@ export function mountIpoIntelligence(root: ParentNode): void {
       });
   };
 
-  /* Ownership and listing performance load as separate requests so each API call stays light. */
-  const ensureExtra = (id: string, kind: "ownership" | "performance", after?: () => void) => {
+  /* Subscription, ownership and listing performance load as separate requests so each API call stays light. */
+  const ensureExtra = (id: string, kind: "subscription" | "ownership" | "performance", after?: () => void) => {
     const key = `${id}:${kind}`;
     if (!id || extraCache.has(key) || extraLoading.has(key)) return;
     extraLoading.add(key);
@@ -557,22 +557,44 @@ export function mountIpoIntelligence(root: ParentNode): void {
 
   const renderSubscription = () => {
     const host = pane("subscription");
-    host.innerHTML = withProfile("Reading subscription demand from the stored feed.", (p) => {
-      const s = p.subscription || {};
+    host.innerHTML = withProfile("Reading NSE category-wise bid details and stored daily snapshots.", (p) => {
+      const ex = extraCache.get(`${p.deal.id}:subscription`);
+      if (!ex && !extraLoading.has(`${p.deal.id}:subscription`)) ensureExtra(p.deal.id, "subscription");
+      const s = (ex && ex.subscription) || p.subscription || {};
+      const exErr = extraErrors.get(`${p.deal.id}:subscription`);
+      const cats: any[] = s.categories || [];
+      const cons = s.consolidated || { available: false, categories: [] };
+      const hist: any[] = s.history || [];
+      const catTable = `<div class="ii-table-wrap"><table class="ii-table"><thead><tr><th>Category</th><th>Shares offered</th><th>Shares bid for</th><th>Times subscribed</th><th>Basis</th></tr></thead><tbody>${cats.map((c: any) => `<tr><td>${esc(c.name)}</td><td>${c.sharesOffered != null ? esc(fmtNum(c.sharesOffered, 0)) : "—"}</td><td>${c.sharesBid != null ? esc(fmtNum(c.sharesBid, 0)) : "—"}</td><td>${c.value != null ? esc(fmtNum(c.value)) + "×" : "—"}</td><td>${esc(c.note || "")}</td></tr>`).join("")}</tbody></table></div>`;
+      const consTable = cons.available
+        ? `<div class="ii-table-wrap"><table class="ii-table"><thead><tr><th>Consolidated category (NSE + BSE)</th><th>Shares offered</th><th>Shares bid for</th><th>Times subscribed</th></tr></thead><tbody>${(cons.categories || []).map((c: any) => `<tr><td>${esc(c.name)}</td><td>${c.sharesOffered != null ? esc(fmtNum(c.sharesOffered, 0)) : "—"}</td><td>${c.sharesBid != null ? esc(fmtNum(c.sharesBid, 0)) : "—"}</td><td>${c.value != null ? esc(fmtNum(c.value)) + "×" : "—"}</td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="ii-muted">Consolidated NSE + BSE category figures were not returned for this issue.</p>`;
+      const histTable = hist.length
+        ? `<div class="ii-table-wrap"><table class="ii-table"><thead><tr><th>Date (India time)</th><th>Total</th><th>QIB</th><th>NII</th><th>Retail</th><th>Employee</th><th>Consolidated total</th></tr></thead><tbody>${hist.map((h: any) => `<tr><td>${esc(h.date)}</td><td>${h.total != null ? esc(fmtNum(h.total)) + "×" : "—"}</td><td>${h.qib != null ? esc(fmtNum(h.qib)) + "×" : "—"}</td><td>${h.nii != null ? esc(fmtNum(h.nii)) + "×" : "—"}</td><td>${h.retail != null ? esc(fmtNum(h.retail)) + "×" : "—"}</td><td>${h.employee != null ? esc(fmtNum(h.employee)) + "×" : "—"}</td><td>${h.consolidatedTotal != null ? esc(fmtNum(h.consolidatedTotal)) + "×" : "—"}</td></tr>`).join("")}</tbody></table></div>`
+        : "";
+      const histSeries = hist.filter((h: any) => h.total != null).map((h: any) => ({ t: h.date, c: Number(h.total) }));
+      const histChart = histSeries.length >= 2 ? lineChart(histSeries, "Daily total subscription times", "daily snapshots") : "";
       return `
         ${statusLine(p)}
         <div class="ii-card">${cardHead("6 · Subscription Intelligence", s.available ? "DELAYED · NSE" : "UNAVAILABLE", s.available ? "green" : "amber")}
           ${s.available ? `<div class="ii-bigstat"><b>${fmtNum(s.total)}×</b><span>Total subscription (${esc(s.unit || "times subscribed")})</span></div><p class="ii-muted">${esc(s.statusLabel)} · fetched ${esc(fmtTime(s.fetchedAt))} · source: ${esc(s.source || "NSE")}</p>` : empty("NO SUBSCRIPTION DATA", esc(s.statusLabel || "Not published in the connected feed."))}
-          <div class="ii-table-wrap"><table class="ii-table"><thead><tr><th>Category</th><th>Times subscribed</th><th>Status</th></tr></thead><tbody>${(s.categories || []).map((c: any) => `<tr><td>${esc(c.name)}</td><td>${c.value != null ? esc(fmtNum(c.value)) + "×" : "—"}</td><td>${esc(c.note)}</td></tr>`).join("")}</tbody></table></div>
-          <p class="ii-muted">${esc(s.historyNote || "Day-wise subscription history is not available.")}</p>
+          ${exErr ? `<p class="ii-muted">Fresh NSE snapshot could not be loaded (${esc(exErr)}). Showing the profile snapshot.</p>` : ""}
+          <p class="ii-muted">NSE bid details by category (NSE only):</p>
+          ${catTable}
+          ${s.available ? `<p class="ii-muted">Consolidated bid details (NSE + BSE): ${cons.total != null ? `${esc(fmtNum(cons.total))}× total` : "total not returned"}</p>${consTable}` : ""}
           <p class="ii-muted">${esc(s.comparisonNote || "")}</p>
-          ${s.sourceUrl ? `<p class="ii-muted">Official issue page: <a class="ii-link" href="${esc(safeUrl(s.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(s.source || "provider")} ↗</a></p>` : ""}
+          ${s.sourceUrl ? `<p class="ii-muted">Official issue page: <a class="ii-link" href="${esc(safeUrl(s.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(s.source || "NSE")} ↗</a></p>` : ""}
         </div>
-        ${sourcesList(p)}`;
+        <div class="ii-card">${cardHead("Daily demand", hist.length ? `${hist.length} DAY${hist.length === 1 ? "" : "S"} STORED` : "NO DAILY SNAPSHOTS YET")}
+          ${histChart}
+          ${histTable}
+          <p class="ii-muted">${esc(s.historyNote || "Day-wise subscription history is not available.")}</p>
+        </div>
+        ${sourcesList(p, ex ? ex.sources || [] : [])}`;
     });
   };
 
-  const lineChart = (series: { t: string; c: number }[], label: string): string => {
+  const lineChart = (series: { t: string; c: number }[], label: string, metaWord = "daily closes"): string => {
     if (!series.length) return "";
     const w = 720;
     const h = 180;
@@ -581,7 +603,7 @@ export function mountIpoIntelligence(root: ParentNode): void {
     const max = Math.max(...vals);
     const span = max - min || 1;
     const pts = series.map((s, i) => `${((i / Math.max(1, series.length - 1)) * w).toFixed(1)},${(h - 14 - ((s.c - min) / span) * (h - 28)).toFixed(1)}`).join(" ");
-    return `<div class="ii-chart"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#00E676" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" /><line x1="0" x2="${w}" y1="${h - 14}" y2="${h - 14}" stroke="rgba(191,197,202,0.18)" stroke-width="1" /></svg><div class="ii-chart-meta"><span>${esc(series[0].t)}</span><span>${series.length} daily closes · low ${esc(fmtNum(min))} · high ${esc(fmtNum(max))}</span><span>${esc(series[series.length - 1].t)}</span></div></div>`;
+    return `<div class="ii-chart"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#00E676" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" /><line x1="0" x2="${w}" y1="${h - 14}" y2="${h - 14}" stroke="rgba(191,197,202,0.18)" stroke-width="1" /></svg><div class="ii-chart-meta"><span>${esc(series[0].t)}</span><span>${series.length} ${esc(metaWord)} · low ${esc(fmtNum(min))} · high ${esc(fmtNum(max))}</span><span>${esc(series[series.length - 1].t)}</span></div></div>`;
   };
 
   const renderOwnership = () => {

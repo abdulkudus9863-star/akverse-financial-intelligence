@@ -41,6 +41,7 @@ never invented values. Rate limit: 240 requests/minute per IP on read routes,
 | `GET /api/ipo-intel?view=radar` | IPO Intelligence | IPO discovery list from Nasdaq calendar window + NSE issues; filters `q`, `status`, `market`, `exchange`, `from`, `to`, `minSize`, `maxSize`, `sort`, `page`, `pageSize`; `writes: 0` |
 | `GET /api/ipo-intel?view=search&q=` | IPO Intelligence | IPO matches + related Company Universe companies; industry/investor search listed as not covered; `writes: 0` |
 | `GET /api/ipo-intel?view=profile&id=` | IPO Intelligence | Core profile: deal, issue, company, financials, valuation, subscription, documents, risk indicators, score. Ownership and performance are deferred to their own views; `writes: 0` |
+| `GET /api/ipo-intel?view=subscription&id=` | IPO Intelligence | Fresh NSE category-wise subscription (QIB, NII, Retail, Employee, Shareholder), NSE + BSE consolidated categories, and stored daily snapshots from D1 `ipo_subscription_daily`; `writes: 0` |
 | `GET /api/ipo-intel?view=ownership&id=` | IPO Intelligence | GLEIF entity, parent links and direct subsidiaries (no percentages); shareholding pattern labelled unavailable; `writes: 0` |
 | `GET /api/ipo-intel?view=performance&id=` | IPO Intelligence | Delayed daily prices since listing, listing gain/loss, current price, benchmark comparison; `writes: 0` |
 | `GET /api/ipo-intel?view=ai&id=&q=` | IPO Intelligence | Retrieval-based analyst answer from the loaded profile with facts, calculations, assumptions, missing data and citations; `mode: "retrieval-based"`; `writes: 0` |

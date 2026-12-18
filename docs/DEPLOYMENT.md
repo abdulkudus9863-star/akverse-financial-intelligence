@@ -154,8 +154,14 @@ unchanged. Backend logic is in `ipoWorker.js` (second module in
 `sites.manifest.json`), wired from `worker.js`.
 
 - Read-only API: `/api/ipo-intel` with views `radar`, `search`, `profile`,
-  `ownership`, `performance` and `ai`. All return `writes: 0`; `POST` returns
-  405. No D1 table is created or written.
+  `subscription`, `ownership`, `performance` and `ai`. All return `writes: 0`;
+  `POST` returns 405. Page requests do not create or write D1 tables.
+- Subscription: NSE `ipo-detail?symbol=` supplies category-wise bid details
+  (QIB, NII, Retail, Employee, Shareholder) and NSE + BSE consolidated rows.
+  The `india` sync job stores one snapshot per open Indian IPO per day in D1
+  table `ipo_subscription_daily` (created by the sync job) for daily demand.
+  NSE has no day-wise history API, so days before the first stored snapshot
+  are labelled unavailable, not estimated.
 - The profile is split into three light requests (core, ownership,
   performance) because the preview Worker allows 20 outbound subrequests per
   invocation. `findDeal` only queries the NSE feed for `in-` ids and only the
@@ -174,12 +180,14 @@ unchanged. Backend logic is in `ipoWorker.js` (second module in
   `/ipo-intelligence` scrolls to the section and leaving restores `/#...`;
   Company Universe link opens the matching company profile.
 - Tests: 64/64 pass; typecheck and build pass.
-- Known limits: SME board, industry, lot size, registrar, category/day-wise
-  subscription, anchor investors, shareholding pattern, fresh/OFS split,
-  peer multiples, DRHP/RHP risk extraction and sector/board performance are
-  not in the connected feeds and are labelled unavailable. The AI analyst is
-  retrieval-based; no generative model is connected. Personal workspace is
-  browser-local because the platform has no sign-in.
+- Known limits: SME board, industry, lot size, registrar, anchor investors,
+  shareholding pattern, fresh/OFS split, peer multiples, DRHP/RHP risk
+  extraction and sector/board performance are not in the connected feeds and
+  are labelled unavailable. Subscription category data covers NSE main-board
+  issues; US listings stay unavailable. Daily subscription history starts
+  from the first stored sync snapshot. The AI analyst is retrieval-based; no
+  generative model is connected. Personal workspace is browser-local because
+  the platform has no sign-in.
 
 ## Rollback
 
