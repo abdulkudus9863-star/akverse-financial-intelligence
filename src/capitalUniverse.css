@@ -98,10 +98,10 @@
 .cap-partner-src { grid-column: 1 / -1; font-size: 7.5px; color: var(--muted); }
 .cap-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 10px; }
 .cap-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 9px; }
-.cap-table th { text-align: left; font-weight: 500; font-size: 7.5px; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; padding: 6px 8px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+.cap-table th { text-align: left; font-weight: 500; font-size: 7.5px; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; padding: 6px 8px; border-bottom: 1px solid var(--line-strong); white-space: normal; overflow-wrap: anywhere; }
 .cap-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); color: var(--silver); vertical-align: top; overflow-wrap: anywhere; }
 .cap-table tr:last-child td { border-bottom: 0; }
-.cap-linkbtn { background: none; border: 0; padding: 0; color: var(--green); font-family: var(--mono); font-size: 9px; cursor: pointer; text-align: left; }
+.cap-linkbtn { background: none; border: 0; padding: 4px 0; min-height: 32px; display: inline-flex; align-items: center; color: var(--green); font-family: var(--mono); font-size: 9px; cursor: pointer; text-align: left; }
 .cap-linkbtn:hover { text-decoration: underline; }
 .cap-chart { display: block; width: 100%; height: auto; max-height: 170px; margin: 4px 0 8px; }
 .cap-chart-label { font-family: var(--mono); font-size: 7.5px; letter-spacing: 0.06em; color: var(--muted); margin-top: 6px; }
@@ -109,7 +109,7 @@
 .cap-details summary { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.08em; color: var(--silver); cursor: pointer; }
 .cap-list { margin: 6px 0 0 16px; padding: 0; color: var(--muted); font-size: 10px; line-height: 1.65; }
 .cap-list li { margin-bottom: 3px; overflow-wrap: anywhere; }
-.cap-list a { color: var(--green); text-decoration: none; }
+.cap-list a { color: var(--green); text-decoration: none; display: inline-flex; align-items: center; min-height: 30px; padding: 4px 0; }
 .cap-list a:hover { text-decoration: underline; }
 .cap-commodities { margin-top: 10px; }
 
@@ -136,7 +136,7 @@
 .cap-compare { overflow-x: auto; }
 
 .cap-timeline-control { display: flex; flex-direction: column; gap: 8px; }
-.cap-timeline-control input[type="range"] { width: 100%; accent-color: #00e676; min-height: 28px; }
+.cap-timeline-control input[type="range"] { width: 100%; accent-color: #00e676; min-height: 32px; }
 .cap-timeline-years { display: flex; flex-wrap: wrap; gap: 4px; }
 .cap-year-btn { min-height: 30px; padding: 5px 8px; font-size: 8px; }
 
@@ -160,6 +160,10 @@
 
 .capital-footnote { margin-top: 12px; font-family: var(--mono); font-size: 8px; letter-spacing: 0.04em; color: var(--muted); line-height: 1.6; }
 
+@media (max-width: 900px) {
+  .cap-two { grid-template-columns: 1fr; }
+  .capital-tabs { flex-wrap: wrap; overflow-x: visible; }
+}
 @media (max-width: 720px) {
   .capital-panel { padding: 12px; }
   .capital-map { min-height: 220px; }
@@ -171,7 +175,8 @@
   .cap-two { grid-template-columns: 1fr; }
   .cap-stats { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
   .cap-stat b { font-size: 15px; }
-  .capital-cats { width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+  .capital-cats { width: 100%; overflow-x: visible; flex-wrap: wrap; padding-bottom: 0; }
+  .capital-tabs { flex-wrap: wrap; overflow-x: visible; }
   .capital-toolbar { gap: 8px 10px; }
   .capital-search { flex: 1 1 100%; }
   .capital-field { flex: 1 1 110px; }
@@ -183,6 +188,6 @@
 @media (max-width: 420px) {
   .cap-form { grid-template-columns: 1fr; }
   .cap-bar-row { grid-template-columns: 96px 1fr 60px; font-size: 8px; }
-  .cap-table { font-size: 8.5px; }
-  .cap-table th, .cap-table td { padding: 5px 6px; }
+  .cap-table { font-size: 8px; }
+  .cap-table th, .cap-table td { padding: 4px 5px; }
 }
