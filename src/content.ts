@@ -17,7 +17,8 @@ export type SectionId =
   | "global"
   | "tariff-intelligence"
   | "company-universe"
-  | "ipo-intelligence";
+  | "ipo-intelligence"
+  | "capital-flow-universe";
 
 export const SECTIONS: { id: SectionId; label: string; index: string; title: string; camera: string }[] = [
   { id: "home", label: "Home", index: "00", title: "Trading Studio", camera: "STUDIO" },
@@ -30,7 +31,8 @@ export const SECTIONS: { id: SectionId; label: string; index: string; title: str
   { id: "tariff-intelligence", label: "Tariff Intelligence", index: "07", title: "Tariff Intelligence", camera: "ORBIT" },
   { id: "company-universe", label: "Company Universe", index: "08", title: "AKVERSE Company Universe", camera: "ORBIT" },
   { id: "ipo-intelligence", label: "IPO Intelligence", index: "09", title: "AKVERSE IPO Intelligence", camera: "ORBIT" },
-  { id: "about", label: "About", index: "10", title: "About", camera: "STUDIO" },
+  { id: "capital-flow-universe", label: "Capital Flow Universe", index: "10", title: "AKVERSE Global Capital Flow Universe", camera: "ORBIT" },
+  { id: "about", label: "About", index: "11", title: "About", camera: "STUDIO" },
 ];
 
 export const COMPANY_UNIVERSE = {

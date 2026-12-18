@@ -16,6 +16,7 @@
  */
 
 import { createIpoIntel } from "./ipoWorker.js";
+import { createCapitalIntel } from "./capitalWorker.js";
 
 
 const UA =
@@ -4925,6 +4926,16 @@ const ipoIntelApi = createIpoIntel({
   SEC_UA,
 });
 
+/* ------------------------------------------------------------------ */
+/* GLOBAL CAPITAL FLOW UNIVERSE — read-only API (see capitalWorker.js) */
+/* ------------------------------------------------------------------ */
+
+const capitalIntelApi = createCapitalIntel({
+  cachedJson,
+  fetchText,
+  fetchJson,
+});
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -5033,6 +5044,12 @@ export default {
 
       if (url.pathname === "/api/tariff") {
         const out = await tariffRequest(url, env);
+        if (out && out.status === "error") return json(out, 400);
+        return json(out);
+      }
+
+      if (url.pathname === "/api/capital") {
+        const out = await capitalIntelApi.request(url, env);
         if (out && out.status === "error") return json(out, 400);
         return json(out);
       }

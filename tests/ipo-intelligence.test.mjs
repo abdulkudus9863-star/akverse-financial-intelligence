@@ -258,8 +258,8 @@ test("IPO Intelligence is wired as Section 09 before About with all internal are
   const ui = readFileSync(new URL("../src/ui.ts", import.meta.url), "utf8");
   const content = readFileSync(new URL("../src/content.ts", import.meta.url), "utf8");
   assert.match(content, /\{ id: "ipo-intelligence", label: "IPO Intelligence", index: "09"/);
-  assert.match(content, /\{ id: "about", label: "About", index: "10"/);
-  assert.match(ui, /ipoIntelligenceSection\(\),\s*\n\s*aboutSection\(\),/);
+  assert.match(content, /\{ id: "about", label: "About", index: "11"/);
+  assert.match(ui, /ipoIntelligenceSection\(\),\s*\n\s*capitalUniverseSection\(\),\s*\n\s*aboutSection\(\),/);
   assert.match(ui, /mountIpoIntelligence\(sectionsHost\)/);
   assert.match(src, /\/api\/ipo-intel\?view=profile&id=/);
   assert.match(src, /\/api\/ipo-intel\?view=search&q=/);

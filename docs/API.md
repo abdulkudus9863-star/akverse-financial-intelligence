@@ -45,6 +45,12 @@ never invented values. Rate limit: 240 requests/minute per IP on read routes,
 | `GET /api/ipo-intel?view=ownership&id=` | IPO Intelligence | GLEIF entity, parent links and direct subsidiaries (no percentages); shareholding pattern labelled unavailable; `writes: 0` |
 | `GET /api/ipo-intel?view=performance&id=` | IPO Intelligence | Delayed daily prices since listing, listing gain/loss, current price, benchmark comparison; `writes: 0` |
 | `GET /api/ipo-intel?view=ai&id=&q=` | IPO Intelligence | Retrieval-based analyst answer from the loaded profile with facts, calculations, assumptions, missing data and citations; `mode: "retrieval-based"`; `writes: 0` |
+| `GET /api/capital?view=overview&year=YYYY` | Capital Flow Universe | Country-level World Bank WDI series (FDI, portfolio equity, reserves, GDP), latest/default year, sources, methodology, limits; cache 12 h; `writes: 0` |
+| `GET /api/capital?view=country&iso=ISO3&year=YYYY` | Capital Flow Universe | WDI series + IMF PIP outward/inward portfolio partners (total/equity/debt) + IMF DIP inward/outward partners; cache 12 h; `writes: 0` |
+| `GET /api/capital?view=bilateral&a=ISO3&b=ISO3&year=YYYY` | Capital Flow Universe | Both-direction portfolio and direct positions, equity/debt split, trend, net position (not a net flow); `writes: 0` |
+| `GET /api/capital?view=commodities&iso=ISO3&year=YYYY` | Capital Flow Universe | Physical commodity trade by HS group from UN Comtrade; labelled not a financial flow; `writes: 0` |
+| `GET /api/capital?view=insights&year=YYYY` | Capital Flow Universe | Computed descriptive insights with magnitude, period, comparison, source, confidence, limits; `writes: 0` |
+| `GET /api/capital?view=ai&q=&iso=&year=` | Capital Flow Universe | Retrieval-based answer from loaded WDI/IMF data with facts, calculations, missing data, sources, limits; `mode: "retrieval-based"`; `writes: 0` |
 
 Input validation: month must be `YYYY-MM` in 1980–2035; symbols and tickers are
 whitelisted or checked with a strict pattern; stage must be `calendar`, `india`,

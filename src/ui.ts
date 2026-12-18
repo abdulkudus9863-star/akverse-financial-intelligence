@@ -16,6 +16,7 @@ import { globalSectionMarkup, mountGlobalSection } from "./global";
 import { tariffIntelligenceMarkup, mountTariffIntelligence } from "./tariff";
 import { companyUniverseMarkup, mountCompanyUniverse } from "./companyUniverse";
 import { ipoIntelligenceMarkup, mountIpoIntelligence } from "./ipoIntelligence";
+import { capitalUniverseMarkup, mountCapitalUniverse } from "./capitalUniverse";
 import {
   getFeed,
   STATE_LABEL,
@@ -1499,12 +1500,16 @@ function ipoIntelligenceSection(): string {
   return ipoIntelligenceMarkup();
 }
 
+function capitalUniverseSection(): string {
+  return capitalUniverseMarkup();
+}
+
 function aboutSection(): string {
   return `
-  <section class="section" id="about" data-idx="10" aria-labelledby="about-title">
+  <section class="section" id="about" data-idx="11" aria-labelledby="about-title">
     <div class="section-inner">
       <div class="panel">
-        <div class="eyebrow">10 / About</div>
+        <div class="eyebrow">11 / About</div>
         <div class="about-wrap">
           <div>
             <h2 class="section-title" id="about-title">${ABOUT.heading.replace("CHARTS.", "<em>CHARTS.</em>")}</h2>
@@ -1730,6 +1735,7 @@ export function buildUI(studio: StudioHandles | null): void {
     tariffIntelligenceMarkup(),
     companyUniverseSection(),
     ipoIntelligenceSection(),
+    capitalUniverseSection(),
     aboutSection(),
   ].join("");
 
@@ -1738,6 +1744,7 @@ export function buildUI(studio: StudioHandles | null): void {
   mountTariffIntelligence(sectionsHost);
   mountCompanyUniverse(sectionsHost);
   mountIpoIntelligence(sectionsHost);
+  mountCapitalUniverse(sectionsHost);
 
   const footer = document.createElement("footer");
   footer.className = "site-foot";
@@ -1765,6 +1772,7 @@ export function buildUI(studio: StudioHandles | null): void {
         <a href="#global">AKVERSE Global</a>
         <a href="#company-universe">Company Universe</a>
         <a href="/ipo-intelligence" data-route="/ipo-intelligence">IPO Intelligence</a>
+        <a href="/capital-flow-universe" data-route="/capital-flow-universe">Capital Flow Universe</a>
         <a href="#journal">Research Journal</a>
         <a href="#global">News &amp; Economic Calendar</a>
       </div>
@@ -1823,12 +1831,12 @@ export function buildUI(studio: StudioHandles | null): void {
   const links = qsa(nav, "[data-nav]");
   const hud = document.getElementById("hud");
   const setActive = (id: string) => {
-    const topNavId = id === "indicators" ? "strategy" : id === "journal" || id === "company-universe" || id === "ipo-intelligence" ? "global" : id === "tariff-intelligence" ? "market" : id;
+    const topNavId = id === "indicators" ? "strategy" : id === "journal" || id === "company-universe" || id === "ipo-intelligence" || id === "capital-flow-universe" ? "global" : id === "tariff-intelligence" ? "market" : id;
     links.forEach((a) => a.classList.toggle("active", a.getAttribute("data-nav") === topNavId));
     const index = SECTIONS.findIndex((s) => s.id === id);
     if (index >= 0) {
       // Tariff Intelligence reuses the Global camera zone; About keeps its original zone.
-      const sceneIndex = id === "tariff-intelligence" ? Math.max(0, SECTIONS.findIndex((s) => s.id === "global")) : Math.min(index, 7);
+      const sceneIndex = id === "tariff-intelligence" ? Math.max(0, SECTIONS.findIndex((s) => s.id === "global")) : id === "capital-flow-universe" ? Math.max(0, SECTIONS.findIndex((s) => s.id === "global")) : Math.min(index, 7);
       studio?.setSection(sceneIndex);
     }
     hud?.classList.toggle("hidden", id !== "home");
@@ -1893,7 +1901,7 @@ export function buildUI(studio: StudioHandles | null): void {
         goTariffRoute(true);
         return;
       }
-      if (window.location.pathname === "/tariff-intelligence" || window.location.pathname === "/ipo-intelligence") {
+      if (window.location.pathname === "/tariff-intelligence" || window.location.pathname === "/ipo-intelligence" || window.location.pathname === "/capital-flow-universe") {
         window.history.pushState({}, "", navId === "home" ? "/" : `/#${navId}`);
       }
     }),
@@ -1939,7 +1947,7 @@ export function buildUI(studio: StudioHandles | null): void {
   nav.querySelectorAll<HTMLAnchorElement>(".nav-sub a:not([data-route])").forEach((a) => {
     a.addEventListener("click", () => {
       const href = a.getAttribute("href") || "";
-      if ((window.location.pathname === "/tariff-intelligence" || window.location.pathname === "/ipo-intelligence") && href.startsWith("#")) {
+      if ((window.location.pathname === "/tariff-intelligence" || window.location.pathname === "/ipo-intelligence" || window.location.pathname === "/capital-flow-universe") && href.startsWith("#")) {
         window.history.pushState({}, "", href === "#home" ? "/" : `/${href}`);
       }
     });
@@ -1956,11 +1964,46 @@ export function buildUI(studio: StudioHandles | null): void {
     window.dispatchEvent(new Event("akverse:ipo-intel-route"));
   };
   if (document.readyState !== "complete") window.addEventListener("load", openIpoFromPath, { once: true });
+  /* Capital Flow Universe route (/capital-flow-universe) uses the same pattern. */
+  const jumpToCapital = () => {
+    const el = document.getElementById("capital-flow-universe");
+    if (!el) return;
+    const root = document.documentElement;
+    const prev = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY);
+    window.requestAnimationFrame(() => {
+      root.style.scrollBehavior = prev;
+    });
+  };
+  const goCapitalRoute = (push: boolean) => {
+    if (push && window.location.pathname !== "/capital-flow-universe") {
+      window.history.pushState({ section: "capital-flow-universe" }, "", "/capital-flow-universe");
+    }
+    window.setTimeout(jumpToCapital, 60);
+    window.setTimeout(jumpToCapital, 500);
+  };
+  nav.querySelectorAll<HTMLAnchorElement>('[data-route="/capital-flow-universe"]').forEach((a) => {
+    a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      closeNav();
+      goCapitalRoute(true);
+    });
+  });
+  const openCapitalFromPath = () => {
+    if (window.location.pathname.replace(/\/+$/, "") !== "/capital-flow-universe") return;
+    window.dispatchEvent(new Event("akverse:capital-route"));
+  };
+  if (document.readyState !== "complete") window.addEventListener("load", openCapitalFromPath, { once: true });
   window.addEventListener("popstate", () => {
     if (window.location.pathname.replace(/\/+$/, "") === "/tariff-intelligence") goTariffRoute(false);
     if (window.location.pathname.replace(/\/+$/, "") === "/ipo-intelligence") {
       goIpoRoute(false);
       openIpoFromPath();
+    }
+    if (window.location.pathname.replace(/\/+$/, "") === "/capital-flow-universe") {
+      goCapitalRoute(false);
+      openCapitalFromPath();
     }
   });
 

@@ -3,7 +3,9 @@
   "compatibilityDate": "2025-01-01",
   "modules": [
     { "name": "worker.js", "type": "esm", "path": "worker.js" },
-    { "name": "ipoWorker.js", "type": "esm", "path": "ipoWorker.js" }
+    { "name": "ipoWorker.js", "type": "esm", "path": "ipoWorker.js" },
+    { "name": "capitalWorker.js", "type": "esm", "path": "capitalWorker.js" },
+    { "name": "capitalMeta.js", "type": "esm", "path": "capitalMeta.js" }
   ],
   "assetsDirectory": "dist",
   "spa": true
