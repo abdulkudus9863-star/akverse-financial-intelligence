@@ -282,6 +282,7 @@ export function mountCapitalUniverse(root: ParentNode): void {
   let flowIndex: { from: string; to: string; value: number; label: string; basis: string; source: string; period: number | null }[] = [];
   let networkMode: "all" | "direct" | "portfolio" = "all";
   let networkExpanded = false;
+  let timelineDragging = false;
   let explorerResult: any = null;
   let explorerError = "";
   let explorerLoading = false;
@@ -513,7 +514,7 @@ export function mountCapitalUniverse(root: ParentNode): void {
       const incoming = selectedIso && f.to === selectedIso;
       const color = incoming ? "#00e676" : category === "fdi" || category === "equity" ? "#00e676" : "#bfc5ca";
       const marker = color === "#00e676" ? "url(#cap-arrow-green)" : "url(#cap-arrow-silver)";
-      paths += `<g class="cap-flow"><path class="cap-flow-hit" data-flow-hit="${i}" d="${d}" fill="none" stroke="transparent" stroke-width="14"/>`;
+      paths += `<g class="cap-flow"><path class="cap-flow-hit" data-flow-hit="${i}" d="${d}" fill="none" stroke="transparent" stroke-width="24"/>`;
       paths += `<path class="cap-flow-line" data-flow-hit="${i}" d="${d}" fill="none" stroke="${color}" stroke-width="${sw.toFixed(2)}" stroke-linecap="round" stroke-opacity="${incoming ? "0.9" : "0.62"}" marker-end="${marker}"/>`;
       paths += `<circle cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" r="${(1.8 + sw * 0.4).toFixed(2)}" fill="${color}" opacity="0.85"/></g>`;
       if (selectedIso && labelled.size < 16 && !labelled.has(f.from)) {
@@ -935,7 +936,7 @@ export function mountCapitalUniverse(root: ParentNode): void {
       <div class="cap-card">
         <div class="cap-card-head"><b>HISTORICAL CAPITAL FLOW TIMELINE</b><span class="cap-sub">Reported years only · no interpolation</span></div>
         <div class="cap-timeline-control">
-          <label class="cap-field"><span>SELECTED YEAR · ${year}</span><input type="range" data-cap-timeline min="${minY}" max="${maxY}" step="1" value="${year}" aria-label="Select reporting year" /></label>
+          <label class="cap-field"><span>SELECTED YEAR · <span data-cap-timeline-label>${year}</span></span><input type="range" data-cap-timeline min="${minY}" max="${maxY}" step="1" value="${year}" aria-label="Select reporting year" /></label>
           <div class="cap-timeline-years">${years.map((y) => `<button type="button" class="cap-year-btn${y === year ? " is-on" : ""}" data-cap-year-btn="${y}">${y}</button>`).join("")}</div>
         </div>
         <p class="cap-muted">Move the slider or choose a year to update the map and analytics. Years without a reported value stay empty; values are never interpolated.</p>
@@ -990,26 +991,31 @@ export function mountCapitalUniverse(root: ParentNode): void {
     const nodes = [...merged.values()].sort((a, b) => b.value - a.value);
     const limit = networkExpanded ? 14 : 7;
     const shown = nodes.slice(0, limit);
-    const w = 640;
-    const h = 380;
+    // Narrow screens get a taller viewBox so nodes, labels and tap targets stay usable.
+    const narrow = typeof window !== "undefined" && window.innerWidth <= 720;
+    const w = narrow ? 360 : 640;
+    const h = narrow ? 420 : 380;
     const cx = w / 2;
     const cy = h / 2;
+    const radius = narrow ? 122 : 140;
     const maxV = Math.max(...shown.map((n) => n.value), 1);
+    const centerLabel = narrow && countryName(d.iso).length > 12 ? d.iso : countryName(d.iso);
     let svgOut = `<svg class="cap-network" viewBox="0 0 ${w} ${h}" role="img" aria-label="Relationship network for ${esc(d.name)}">`;
     shown.forEach((n, i) => {
       const angle = (i / Math.max(1, shown.length)) * Math.PI * 2 - Math.PI / 2;
-      const radius = 140;
       const x = cx + Math.cos(angle) * radius;
       const y = cy + Math.sin(angle) * radius;
       const sw = 0.8 + (Math.log10(1 + n.value) / Math.log10(1 + maxV)) * 4;
       const color = n.kinds.has("direct") ? "#00e676" : "#bfc5ca";
       const dash = n.kinds.has("portfolio") && !n.kinds.has("direct") ? ` stroke-dasharray="5 3"` : "";
       const dirLabel = [...n.dirs].map((x) => (x === "in" ? "→" : "←")).join(" ");
+      const nr = (narrow ? 11 : 7) + (n.value / maxV) * (narrow ? 9 : 8);
       svgOut += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${color}" stroke-width="${sw.toFixed(2)}" stroke-opacity="0.7"${dash}><title>${esc(countryName(d.iso))} ${dirLabel} ${esc(countryName(n.iso))}: ${esc(fmtUsd(n.value))} · ${[...n.sources].join(", ")} · ${[...n.periods].join(", ") || "period unavailable"}</title></line>`;
-      svgOut += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(7 + (n.value / maxV) * 8).toFixed(1)}" fill="#101214" stroke="${color}" stroke-width="1.6" class="cap-net-node" data-cap-partner="${esc(n.iso)}"><title>${esc(countryName(n.iso))}: ${esc(fmtUsd(n.value))} · ${[...n.sources].join(", ")} · ${[...n.periods].join(", ") || "period unavailable"}</title></circle>`;
-      svgOut += `<text x="${(x + Math.cos(angle) * 18).toFixed(1)}" y="${(y + Math.sin(angle) * 18 + 3).toFixed(1)}" text-anchor="middle" class="cap-net-label">${esc(countryName(n.iso))}</text>`;
+      svgOut += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${Math.max(nr + 10, 24).toFixed(1)}" fill="transparent" data-cap-partner="${esc(n.iso)}" aria-hidden="true"></circle>`;
+      svgOut += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${nr.toFixed(1)}" fill="#101214" stroke="${color}" stroke-width="1.6" class="cap-net-node" data-cap-partner="${esc(n.iso)}"><title>${esc(countryName(n.iso))}: ${esc(fmtUsd(n.value))} · ${[...n.sources].join(", ")} · ${[...n.periods].join(", ") || "period unavailable"}</title></circle>`;
+      svgOut += `<text x="${(x + Math.cos(angle) * (narrow ? 22 : 18)).toFixed(1)}" y="${(y + Math.sin(angle) * (narrow ? 22 : 18) + 3).toFixed(1)}" text-anchor="middle" class="cap-net-label">${esc(countryName(n.iso))}</text>`;
     });
-    svgOut += `<circle cx="${cx}" cy="${cy}" r="26" fill="rgba(0,230,118,0.18)" stroke="#00e676" stroke-width="1.8"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" class="cap-net-center">${esc(countryName(d.iso))}</text></svg>`;
+    svgOut += `<circle cx="${cx}" cy="${cy}" r="${narrow ? 30 : 26}" fill="rgba(0,230,118,0.18)" stroke="#00e676" stroke-width="1.8"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" class="cap-net-center">${esc(centerLabel)}</text></svg>`;
     host.innerHTML = `
       <div class="cap-card">
         <div class="cap-card-head"><b>CAPITAL FLOW RELATIONSHIP NETWORK · ${esc(d.name)}</b><span class="cap-sub">Reported relationships with source and period</span></div>
@@ -1165,7 +1171,7 @@ export function mountCapitalUniverse(root: ParentNode): void {
     flowDetail.hidden = true;
     renderMap();
     renderCountryPanel();
-    renderTimeline();
+    if (!timelineDragging) renderTimeline();
     renderNetwork();
     const key = `${iso}:${year}`;
     if (countryCache.has(key)) {
@@ -1261,6 +1267,7 @@ export function mountCapitalUniverse(root: ParentNode): void {
     year = y;
     yearSelect.value = String(y);
     flowDetail.hidden = true;
+    const skipTimeline = timelineDragging;
     try {
       await ensureOverview(y);
     } catch (err) {
@@ -1268,7 +1275,7 @@ export function mountCapitalUniverse(root: ParentNode): void {
     }
     void ensureInsights(y).then(() => {
       if (disposed) return;
-      renderTimeline();
+      if (!timelineDragging) renderTimeline();
       renderInsights();
     });
     if (selectedIso) {
@@ -1282,7 +1289,7 @@ export function mountCapitalUniverse(root: ParentNode): void {
     }
     renderMap();
     renderAnalytics();
-    renderTimeline();
+    if (!skipTimeline && !timelineDragging) renderTimeline();
     renderInsights();
     renderNetwork();
     if (activeTab === "explorer") renderExplorer();
@@ -1298,9 +1305,49 @@ export function mountCapitalUniverse(root: ParentNode): void {
   /* ---------------- events ---------------- */
 
   svg.addEventListener("click", (ev) => {
+    if (dragMoved) {
+      dragMoved = false;
+      return;
+    }
     const target = ev.target as Element;
     const flowEl = target.closest<SVGElement>("[data-flow-hit]");
+    let countryEl = target.closest<SVGElement>(".cap-country");
+    // A flow line can overlap a country. If a country lies under the pointer, prefer the country.
+    if (!countryEl && flowEl) {
+      const under = document.elementsFromPoint(ev.clientX, ev.clientY).find((el) => el.classList?.contains("cap-country")) as SVGElement | undefined;
+      if (under) countryEl = under;
+    }
+    if (countryEl && countryEl.dataset.iso) {
+      void selectCountry(countryEl.dataset.iso);
+      return;
+    }
+    // Touch tolerance: find the nearest country centroid within a screen-pixel limit.
+    const nearestCountry = (clientX: number, clientY: number, pxLimit: number): string => {
+      const r = svg.getBoundingClientRect();
+      const scale = Math.min(r.width / W, r.height / H) || 1;
+      const [wx, wy] = clientToWorld(clientX, clientY);
+      let bestIso = "";
+      let bestDist = pxLimit / scale;
+      for (const c of Object.values(meta)) {
+        if (!c || !Number.isFinite(c.lat) || !Number.isFinite(c.lon)) continue;
+        const [px, py] = project(c.lon, c.lat);
+        const sx = px * mapView.k + mapView.tx;
+        const sy = py * mapView.k + mapView.ty;
+        const dist = Math.hypot(sx - wx, sy - wy);
+        if (dist <= bestDist) {
+          bestDist = dist;
+          bestIso = c.iso3;
+        }
+      }
+      return bestIso;
+    };
     if (flowEl) {
+      // A flow line near a small country: prefer the country when the tap is within 8 px of it.
+      const near = nearestCountry(ev.clientX, ev.clientY, 8);
+      if (near) {
+        void selectCountry(near);
+        return;
+      }
       const idx = Number(flowEl.dataset.flowHit);
       const f = flowIndex[idx];
       if (f) {
@@ -1309,10 +1356,9 @@ export function mountCapitalUniverse(root: ParentNode): void {
       }
       return;
     }
-    const countryEl = target.closest<SVGElement>(".cap-country");
-    if (countryEl && countryEl.dataset.iso) {
-      void selectCountry(countryEl.dataset.iso);
-    }
+    // Tap on empty map space: select the nearest country within 22 screen px.
+    const near = nearestCountry(ev.clientX, ev.clientY, 22);
+    if (near) void selectCountry(near);
   });
 
   svg.addEventListener("mousemove", (ev) => {
@@ -1338,15 +1384,18 @@ export function mountCapitalUniverse(root: ParentNode): void {
 
   // pan and zoom
   let dragging = false;
+  let dragMoved = false;
   let dragStart = { x: 0, y: 0, tx: 0, ty: 0 };
   svg.addEventListener("pointerdown", (ev) => {
     if ((ev.target as Element).closest("[data-flow-hit], .cap-country")) return;
     dragging = true;
+    dragMoved = false;
     dragStart = { x: ev.clientX, y: ev.clientY, tx: mapView.tx, ty: mapView.ty };
     svg.setPointerCapture?.(ev.pointerId);
   });
   svg.addEventListener("pointermove", (ev) => {
     if (!dragging) return;
+    if (Math.hypot(ev.clientX - dragStart.x, ev.clientY - dragStart.y) > 6) dragMoved = true;
     const r = svg.getBoundingClientRect();
     const scale = Math.min(r.width / W, r.height / H) || 1;
     mapView.tx = dragStart.tx + (ev.clientX - dragStart.x) / scale;
@@ -1509,7 +1558,33 @@ export function mountCapitalUniverse(root: ParentNode): void {
     const target = ev.target as HTMLInputElement;
     if (target.matches("[data-cap-timeline]")) {
       const y = Number(target.value);
+      const label = section.querySelector("[data-cap-timeline-label]");
+      if (label) label.textContent = String(y);
+      if (y !== year) {
+        // Keep the slider element alive during a pointer drag: update the map and analytics, not the timeline pane.
+        void setYear(y);
+      }
+    }
+  });
+  section.addEventListener("pointerdown", (ev) => {
+    if ((ev.target as Element).matches("[data-cap-timeline]")) timelineDragging = true;
+  });
+  window.addEventListener("pointerup", () => {
+    if (!timelineDragging) return;
+    // The change handler finishes the final render; this fallback clears the flag when no change event fires.
+    window.setTimeout(() => {
+      if (!timelineDragging) return;
+      timelineDragging = false;
+      renderTimeline();
+    }, 300);
+  });
+  section.addEventListener("change", (ev) => {
+    const target = ev.target as HTMLInputElement;
+    if (target.matches("[data-cap-timeline]")) {
+      const y = Number(target.value);
+      timelineDragging = false;
       if (y !== year) void setYear(y);
+      else renderTimeline();
     }
   });
   section.addEventListener("submit", (ev) => {

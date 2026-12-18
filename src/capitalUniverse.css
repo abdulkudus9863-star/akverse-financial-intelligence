@@ -136,7 +136,11 @@
 .cap-compare { overflow-x: auto; }
 
 .cap-timeline-control { display: flex; flex-direction: column; gap: 8px; }
-.cap-timeline-control input[type="range"] { width: 100%; accent-color: #00e676; min-height: 32px; }
+.cap-timeline-control input[type="range"] { width: 100%; accent-color: #00e676; min-height: 40px; -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; touch-action: pan-y; }
+.cap-timeline-control input[type="range"]::-webkit-slider-runnable-track { height: 6px; background: rgba(191, 197, 202, 0.25); }
+.cap-timeline-control input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%; background: #00e676; border: 2px solid #050505; }
+.cap-timeline-control input[type="range"]::-moz-range-track { height: 6px; background: rgba(191, 197, 202, 0.25); }
+.cap-timeline-control input[type="range"]::-moz-range-thumb { width: 28px; height: 28px; border-radius: 50%; background: #00e676; border: 2px solid #050505; }
 .cap-timeline-years { display: flex; flex-wrap: wrap; gap: 4px; }
 .cap-year-btn { min-height: 30px; padding: 5px 8px; font-size: 8px; }
 
@@ -184,6 +188,18 @@
   .cap-form-actions { grid-column: 1 / -1; }
   .cap-ai-form input { flex: 1 1 100%; }
   .cap-ai-form .cap-btn { width: 100%; }
+  /* Touch: 16px inputs stop iOS zoom; controls get at least a 40px touch height. */
+  .capital-search input, .capital-field select, .cap-field select, .cap-ai-form input { font-size: 16px; padding: 11px 12px; }
+  .capital-cat, .capital-tab, .cap-btn, .cap-year-btn, .cap-chip { min-height: 40px; padding: 10px 12px; font-size: 9.5px; }
+  .cap-search-item { min-height: 44px; padding: 12px 12px; font-size: 12px; }
+  .cap-partner { min-height: 44px; padding: 10px; }
+  .cap-linkbtn { min-height: 36px; font-size: 10px; }
+  .cap-list a { min-height: 36px; }
+  .cap-details summary { min-height: 40px; display: flex; align-items: center; }
+  .capital-map-controls button { min-width: 40px; min-height: 40px; font-size: 13px; }
+  .cap-net-label, .cap-net-center { font-size: 11px; }
+  .cap-net-node { stroke-width: 2; }
+  .cap-legend-row { font-size: 8.5px; }
 }
 @media (max-width: 420px) {
   .cap-form { grid-template-columns: 1fr; }
