@@ -536,13 +536,27 @@ export function createIpoIntel(deps) {
       const idxSymbol = deal.countryIso === "IND" ? "^NSEI" : "^GSPC";
       const idx = await ipoPrice(idxSymbol, first.t, false);
       if (idx && idx.status === "connected" && Array.isArray(idx.series) && idx.series.length > 1) {
-        const a = idx.series[0];
-        const b = idx.series[idx.series.length - 1];
-        benchmark = { symbol: idxSymbol, name: idxSymbol === "^NSEI" ? "NIFTY 50" : "S&P 500", from: a.t, to: b.t, returnPct: pct(a.c, b.c) };
+        const idxSeries = idx.series.filter((x) => x.t >= first.t);
+        const pool = idxSeries.length > 1 ? idxSeries : idx.series;
+        const a = pool[0];
+        const b = pool[pool.length - 1];
+        benchmark = {
+          symbol: idxSymbol,
+          name: idxSymbol === "^NSEI" ? "NIFTY 50" : "S&P 500",
+          from: a.t,
+          to: b.t,
+          startClose: a.c,
+          endClose: b.c,
+          returnPct: pct(a.c, b.c),
+          status: "delayed",
+          source: "Yahoo Finance chart API (daily close data)",
+          series: pool.map((x) => ({ t: x.t, c: x.c })),
+        };
       }
     } catch {
       benchmark = null;
     }
+    const round = (v, d = 4) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
     return {
       available: true,
       source: "Yahoo Finance chart API (daily close data)",
@@ -553,22 +567,39 @@ export function createIpoIntel(deps) {
       currency: px.currency || deal.currency || "",
       exchange: px.exchange || deal.exchange || "",
       issuePrice,
+      issuePriceStatus: "official-published-band-midpoint",
       listingDate: first.t,
       listingOpen: first.o,
       listingPrice,
       listingHigh: first.h,
       listingLow: first.l,
+      listingDayRange: first.h != null && first.l != null ? round(first.h - first.l) : null,
+      listingGainAbs: listingPrice != null && issuePrice != null ? round(listingPrice - issuePrice) : null,
       listingGainPct: pct(issuePrice, listingPrice),
       currentPrice: current,
       currentDate: px.regularMarketTime ? String(px.regularMarketTime).slice(0, 10) : last.t,
+      sinceListingAbs: current != null && issuePrice != null ? round(current - issuePrice) : null,
       sinceListingPct: pct(issuePrice, current),
+      sinceListingPriceAbs: current != null && listingPrice != null ? round(current - listingPrice) : null,
       sinceListingPricePct: pct(listingPrice, current),
+      listingDayHighPct: pct(issuePrice, first.h),
+      listingDayLowPct: pct(issuePrice, first.l),
       benchmark,
       relativeToBenchmarkPct: benchmark && benchmark.returnPct != null ? (pct(issuePrice, current) != null ? pct(issuePrice, current) - benchmark.returnPct : null) : null,
-      series: bars.slice(-160).map((b) => ({ t: b.t, c: b.c })),
+      historyHigh: Math.max(...bars.map((b) => (b.h != null ? b.h : b.c))),
+      historyLow: Math.min(...bars.map((b) => (b.l != null ? b.l : b.c))),
+      priceKinds: {
+        issuePrice: "Official issue price: midpoint of the published price band (or the fixed price). Not an exchange-traded price.",
+        listingPrice: "Listing price: first daily close returned by the price source for the listing date. Delayed daily data, not the official exchange listing price.",
+        listingHighLow: "Listing-day high and low: from the listing day's daily bar. Delayed daily data.",
+        marketPrices: "Subsequent prices: daily closes from the price source. Historical and delayed, not streaming live.",
+        benchmark: "Benchmark: daily index closes over the same dates, rebased to the issue price for chart comparison. Delayed daily data.",
+      },
+      series: bars.slice(-260).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c })),
       notes: [
         "Listing price is the first daily close returned by Yahoo Finance for this symbol after the listing date, not the official exchange listing price.",
         "Issue price is the midpoint of the published price band. Returns are calculations from delayed daily data and are not investment advice.",
+        "The benchmark line is the index rebased to the issue price at the listing date. It is shown only when the index series is available.",
       ],
     };
   }
@@ -610,7 +641,11 @@ export function createIpoIntel(deps) {
         nse = null;
       }
     }
-    const history = await ipoSubscriptionHistory(deal.id, env).catch(() => []);
+    const rawHistory = await ipoSubscriptionHistory(deal.id, env).catch(() => []);
+    const history = rawHistory.map((h) => {
+      const offset = deal.openDate ? daysBetween(deal.openDate, h.date) : null;
+      return { ...h, day: offset != null && offset >= 0 ? offset + 1 : null };
+    });
     const connected = nse && nse.status === "connected";
     const nseData = connected ? nse.nse || {} : {};
     const consData = connected ? nse.consolidated || {} : {};
@@ -660,7 +695,10 @@ export function createIpoIntel(deps) {
         categories: consCategories,
       },
       history,
+      openDate: deal.openDate || "",
+      closeDate: deal.closeDate || "",
       historyNote,
+      chartNote: "Day-wise values come only from stored NSE snapshots (one per day, India time). Missing days are gaps in the line, not interpolated values.",
       comparisonNote: "Subscription comparison with other IPOs is shown in the Compare Lab when those IPOs also publish a subscription figure.",
     };
   }
@@ -1332,6 +1370,392 @@ export function createIpoIntel(deps) {
     };
   }
 
+  /* ---------------- IPO LIFECYCLE ---------------- */
+
+  const MILESTONE_SEQUENCE = [
+    ["announcement", "IPO announcement"],
+    ["drhp", "DRHP filing"],
+    ["regulatory", "Regulatory observation or approval"],
+    ["rhp", "RHP filing"],
+    ["priceBand", "Price band announcement"],
+    ["open", "IPO opening"],
+    ["subscription", "Subscription updates"],
+    ["close", "IPO closing"],
+    ["allotment", "Allotment finalisation"],
+    ["refund", "Refund initiation"],
+    ["demat", "Demat credit"],
+    ["listing", "Exchange listing"],
+  ];
+
+  /**
+   * Builds the 12 IPO lifecycle milestones for one deal from connected data only.
+   * Milestones that the connected feeds do not publish stay "unavailable".
+   * Every IPO does not follow an identical sequence, so progress counts verified
+   * milestones only and never assumes order or fills missing dates.
+   */
+  function buildLifecycle(deal, ctx) {
+    const today = todayIso();
+    const isIndia = deal.countryIso === "IND";
+    const sub = (ctx && ctx.subscription) || {};
+    const subHistory = Array.isArray(sub.history) ? sub.history : [];
+    const lastSnap = subHistory.length ? subHistory[subHistory.length - 1] : null;
+    const updatedAt = (ctx && ctx.fetchedAt) || deal.fetchedAt || new Date().toISOString();
+    const withdrawn = deal.status === "withdrawn" || deal.stage === "withdrawn";
+    const listed = ["listed", "recently-listed"].includes(deal.stage);
+    const feedSource = { name: deal.source || "IPO calendar feed", url: deal.sourceUrl || "" };
+    const portal = isIndia
+      ? { name: "SEBI public issues / BSE / NSE", url: "https://www.sebi.gov.in/filings/public-issues.html" }
+      : { name: "SEC EDGAR filings", url: "https://www.sec.gov/edgar/search/" };
+    const statusFor = (date, cancelled = false) => {
+      if (cancelled) return "cancelled";
+      if (!date) return "unavailable";
+      return date <= today ? "completed" : "upcoming";
+    };
+    const items = {};
+    const put = (key, fields) => {
+      items[key] = { key, ...fields, updatedAt };
+    };
+
+    /* 1. Announcement */
+    put("announcement", {
+      date: null,
+      dateType: "none",
+      status: withdrawn ? "cancelled" : "unavailable",
+      description: withdrawn
+        ? "The connected feed marks this IPO as withdrawn. A first verified public announcement date is not published in the connected feeds."
+        : "The first verified public announcement date is not published in the connected feeds. Look for exchange and company filings.",
+      source: feedSource,
+    });
+
+    /* 2. DRHP filing (US: S-1/F-1 registration statement) */
+    const drhpDate = isIndia ? "" : deal.filedDate || "";
+    put("drhp", {
+      date: drhpDate || null,
+      dateType: drhpDate ? "actual" : "none",
+      status: statusFor(drhpDate),
+      description: isIndia
+        ? "The DRHP filing date is not published in the NSE feed. Read the DRHP on the SEBI, BSE or NSE public-issue portals."
+        : drhpDate
+          ? "Registration statement (S-1/F-1) filed with the SEC. The Nasdaq IPO calendar reports this as the filed date. In the US, the S-1/F-1 is the DRHP equivalent."
+          : "No filing date is published in the connected feed. Check SEC EDGAR for a registration statement (S-1/F-1).",
+      source: isIndia
+        ? { name: "SEBI public issues", url: "https://www.sebi.gov.in/filings/public-issues.html" }
+        : { name: "SEC EDGAR company filings", url: "https://www.sec.gov/edgar/search/" },
+    });
+
+    /* 3. Regulatory observation or approval */
+    put("regulatory", {
+      date: null,
+      dateType: "none",
+      status: withdrawn ? "cancelled" : "unavailable",
+      description: isIndia
+        ? "SEBI observation or approval dates are not published in the connected NSE feed. Check SEBI public-issue filings and the RHP."
+        : "SEC effectiveness or approval dates are not published in the connected feeds. Check SEC EDGAR for effectiveness notices.",
+      source: portal,
+    });
+
+    /* 4. RHP filing (US: 424B prospectus found by SEC EDGAR full-text search) */
+    const rhpDate = isIndia ? "" : (ctx && ctx.rhpDate) || "";
+    const rhpDoc = (ctx && ctx.rhpDoc) || null;
+    put("rhp", {
+      date: rhpDate || null,
+      dateType: rhpDate ? "actual" : "none",
+      status: statusFor(rhpDate),
+      description: isIndia
+        ? "The RHP filing date is not published in the NSE feed. Read the RHP on the SEBI, BSE or NSE public-issue portals."
+        : rhpDate
+          ? `Earliest 424B prospectus filing found by SEC EDGAR full-text search (${rhpDate}). The 424B prospectus is the US equivalent of an RHP.`
+          : "No 424B prospectus was found by SEC EDGAR full-text search for this company. The RHP-equivalent date stays unavailable.",
+      source: rhpDoc && rhpDoc.url
+        ? { name: `${rhpDoc.form || "424B"} prospectus · SEC EDGAR`, url: rhpDoc.url }
+        : { name: "SEC EDGAR full-text search", url: "https://www.sec.gov/edgar/search/" },
+    });
+
+    /* 5. Price band announcement */
+    const hasBand = deal.priceLow != null || deal.priceHigh != null || (deal.priceText && !/not\s+(yet\s+)?(set|announced)/i.test(String(deal.priceText)));
+    put("priceBand", {
+      date: null,
+      dateType: "none",
+      status: hasBand ? "completed" : withdrawn ? "cancelled" : "upcoming",
+      description: hasBand
+        ? `Published price band: ${deal.priceText || `${deal.priceLow ?? ""}–${deal.priceHigh ?? ""}`}. The band announcement date is not published in the connected feed, so only the band value is shown.`
+        : "No price band is published in the connected feed yet. The announcement date stays unavailable.",
+      source: feedSource,
+    });
+
+    /* 6. IPO opening */
+    const openDate = deal.openDate || "";
+    put("open", {
+      date: openDate || null,
+      dateType: openDate ? "actual" : "none",
+      status: withdrawn && !openDate ? "cancelled" : statusFor(openDate),
+      description: openDate
+        ? `Issue opens for public subscription on ${openDate}.`
+        : isIndia
+          ? "The opening date is not published in the connected NSE feed for this issue."
+          : "The Nasdaq IPO calendar does not publish the subscription opening date for this deal.",
+      source: feedSource,
+    });
+
+    /* 7. Subscription updates */
+    let subDate = "";
+    let subStatus = "unavailable";
+    let subDesc = "";
+    if (sub.available && (lastSnap || sub.total != null)) {
+      subDate = lastSnap ? lastSnap.date : String(sub.fetchedAt || updatedAt).slice(0, 10);
+      subStatus = "completed";
+      subDesc = `Latest total subscription: ${fmtNum(sub.total)}× (${sub.unit || "times subscribed"}). ` + (subHistory.length
+        ? `${subHistory.length} daily snapshot${subHistory.length === 1 ? "" : "s"} stored; latest on ${lastSnap.date}. A new snapshot is kept for each day, so earlier days are not overwritten.`
+        : "Only a current category-wise snapshot is available; no daily snapshots are stored yet.");
+    } else if (openDate && today < openDate) {
+      subStatus = "upcoming";
+      subDesc = `Subscription updates start when the issue opens on ${openDate}.`;
+    } else {
+      subDesc = isIndia
+        ? "No subscription snapshot was returned for this issue yet. NSE does not publish a day-wise history API; the sync job stores one snapshot per day while the issue is open."
+        : "The Nasdaq IPO calendar does not publish subscription demand for US listings, so subscription updates stay unavailable.";
+    }
+    put("subscription", {
+      date: subDate || null,
+      dateType: subDate ? "actual" : "none",
+      status: subStatus,
+      description: subDesc,
+      source: sub.sourceUrl ? { name: sub.source || "NSE India issue information", url: sub.sourceUrl } : (isIndia ? { name: "NSE India issue information (ipo-detail)", url: "https://www.nseindia.com/market-data/all-upcoming-issues-ipo" } : feedSource),
+    });
+
+    /* 8. IPO closing */
+    const closeDate = deal.closeDate || "";
+    put("close", {
+      date: closeDate || null,
+      dateType: closeDate ? "actual" : "none",
+      status: withdrawn && !(closeDate && closeDate <= today) ? "cancelled" : statusFor(closeDate),
+      description: closeDate
+        ? `Issue closes for public subscription on ${closeDate}.`
+        : isIndia
+          ? "The closing date is not published in the connected NSE feed for this issue."
+          : "The Nasdaq IPO calendar does not publish the subscription closing date for this deal.",
+      source: feedSource,
+    });
+
+    /* 9–11. Allotment, refund and demat: not published in the connected feeds */
+    put("allotment", {
+      date: null,
+      dateType: "none",
+      status: withdrawn ? "cancelled" : "unavailable",
+      description: isIndia
+        ? "Allotment finalisation dates are not published in the connected NSE feed. Check the registrar, NSE/BSE notices and the RHP for the basis of allotment."
+        : "Allotment finalisation is not published in the Nasdaq IPO calendar. Check the company's 424B prospectus and exchange notices.",
+      source: isIndia
+        ? { name: "BSE public issues / NSE issue information", url: "https://www.bseindia.com/markets/PublicIssues/IPOIssues_new.aspx" }
+        : { name: "SEC EDGAR filings", url: "https://www.sec.gov/edgar/search/" },
+    });
+    put("refund", {
+      date: null,
+      dateType: "none",
+      status: withdrawn ? "cancelled" : "unavailable",
+      description: isIndia
+        ? "Refund initiation dates are not published in the connected NSE feed. Refund timelines are set out in the RHP; check exchange and registrar notices."
+        : "Refund initiation is not applicable to or not published for US listings in the connected feeds.",
+      source: portal,
+    });
+    put("demat", {
+      date: null,
+      dateType: "none",
+      status: withdrawn ? "cancelled" : "unavailable",
+      description: isIndia
+        ? "Demat credit dates are not published in the connected NSE feed. Check the registrar and depository notices."
+        : "Demat credit (book-entry delivery) dates are not published in the Nasdaq IPO calendar. Check exchange and transfer-agent notices.",
+      source: portal,
+    });
+
+    /* 12. Exchange listing */
+    let listDate = "";
+    let listType = "none";
+    let listStatus = "unavailable";
+    let listDesc = "";
+    if (withdrawn) {
+      listDate = deal.withdrawDate || "";
+      listType = listDate ? "actual" : "none";
+      listStatus = "cancelled";
+      listDesc = listDate
+        ? `IPO withdrawn on ${listDate} (withdraw date from the IPO feed). It did not list.`
+        : "IPO withdrawn according to the IPO feed. It did not list.";
+    } else if (listed && deal.listingDate) {
+      listDate = deal.listingDate;
+      listType = "actual";
+      listStatus = deal.listingDate <= today ? "completed" : "upcoming";
+      listDesc = `Shares listed on ${deal.exchange || "the exchange"} on ${deal.listingDate}. Listing date from the IPO feed.`;
+    } else if (!isIndia && deal.expectedDate) {
+      listDate = deal.expectedDate;
+      listType = "scheduled";
+      if (deal.expectedDate < today) {
+        listStatus = "delayed";
+        listDesc = `The expected pricing/listing date (${deal.expectedDate}) has passed and the deal is not marked listed in the connected feed. It may be delayed or already priced outside this snapshot.`;
+      } else {
+        listStatus = "upcoming";
+        listDesc = `Expected pricing/listing date: ${deal.expectedDate} (scheduled, from the Nasdaq IPO calendar).`;
+      }
+    } else {
+      listDesc = isIndia
+        ? "The NSE feed does not publish the listing date for this issue. Check NSE/BSE listing notices and the RHP."
+        : "No listing date is published in the connected feed yet.";
+    }
+    put("listing", {
+      date: listDate || null,
+      dateType: listType,
+      status: listStatus,
+      description: listDesc,
+      source: feedSource,
+    });
+
+    const milestones = MILESTONE_SEQUENCE.map(([key, name], i) => {
+      const m = items[key] || {};
+      const date = m.date || null;
+      const dateType = date ? m.dateType || "actual" : "none";
+      return {
+        order: i + 1,
+        key,
+        name,
+        date,
+        dateType,
+        dateLabel: !date ? "Not published" : dateType === "scheduled" ? "Scheduled" : "Actual",
+        status: m.status || "unavailable",
+        description: m.description || "",
+        source: m.source || feedSource,
+        updatedAt: m.updatedAt || updatedAt,
+      };
+    });
+    const completed = milestones.filter((m) => m.status === "completed");
+    const lastCompleted = [...milestones].reverse().find((m) => m.status === "completed") || null;
+    const counts = { completed: 0, upcoming: 0, delayed: 0, cancelled: 0, unavailable: 0 };
+    for (const m of milestones) counts[m.status] = (counts[m.status] || 0) + 1;
+    const progress = {
+      total: milestones.length,
+      completed: completed.length,
+      percent: Math.round((completed.length / milestones.length) * 100),
+      counts,
+      currentStage: withdrawn ? null : lastCompleted ? { key: lastCompleted.key, name: lastCompleted.name, order: lastCompleted.order, date: lastCompleted.date } : null,
+      currentStageLabel: withdrawn ? "Withdrawn" : lastCompleted ? lastCompleted.name : "Not started",
+      outcome: withdrawn ? "cancelled" : counts.delayed ? "delayed" : "",
+      note: "Every IPO does not follow an identical regulatory sequence. Progress counts only milestones verified from connected sources. Milestones that the sources do not publish stay unavailable and are not estimated.",
+    };
+    return {
+      milestones,
+      progress,
+      sources: [
+        { name: deal.source || "IPO calendar feed", url: deal.sourceUrl || "", status: deal.fetchedAt ? "delayed snapshot" : "unavailable", fetchedAt: deal.fetchedAt || "", role: "Issue dates and status" },
+        ...(sub.available ? [{ name: sub.source || "NSE India issue information", url: sub.sourceUrl || "", status: "delayed snapshot", fetchedAt: sub.fetchedAt || "", role: "Subscription milestone" }] : []),
+        ...(rhpDoc && rhpDoc.url ? [{ name: "SEC EDGAR full-text search", url: rhpDoc.url, status: "connected", fetchedAt: updatedAt, role: "424B prospectus (RHP equivalent)" }] : []),
+      ].filter((s) => s.name),
+      notes: [
+        "Status labels: completed = the dated event has occurred; upcoming = a scheduled date is in the future; delayed = a scheduled date passed without the event in the feed; cancelled = the IPO was withdrawn; unavailable = the connected sources do not publish this milestone.",
+        "Milestone dates come from the connected feeds (Nasdaq IPO calendar, NSE India, SEC EDGAR) at the timestamps shown. Dates for milestones not published by those feeds are not invented.",
+        "DRHP/RHP are Indian filing names. Their US equivalents are the S-1/F-1 registration statement and the 424B prospectus.",
+      ],
+    };
+  }
+
+  /** Lifecycle view for one IPO (own light request). */
+  async function lifecycleView(id, env) {
+    if (!/^[A-Za-z0-9_.\-]{2,120}$/.test(String(id || ""))) return { status: "error", message: "id must be a valid IPO deal id" };
+    return cachedJson(`ipo-intel:life:${id}`, 3 * 60_000, false, async () => {
+      const found = await findDeal(id, env);
+      if (!found) return { status: "not-found", view: "lifecycle", fetchedAt: new Date().toISOString(), writes: 0, message: "No IPO deal with this id is in the loaded calendar window or the NSE feed." };
+      const deal = found.deal;
+      const isIndia = deal.countryIso === "IND";
+      const subscription = await buildSubscription(deal, isIndia, env);
+      let rhpDate = "";
+      let rhpDoc = null;
+      if (!isIndia) {
+        const ed = await edgarDocs(deal.name);
+        const forms = (ed.documents || [])
+          .filter((d) => /^424B/.test(String(d.form || "")) && /^\d{4}-\d{2}-\d{2}$/.test(String(d.date || "")))
+          .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        if (forms.length) {
+          rhpDate = forms[0].date;
+          rhpDoc = forms[0];
+        }
+      }
+      const fetchedAt = new Date().toISOString();
+      const lifecycle = buildLifecycle(deal, { fetchedAt, subscription, rhpDate, rhpDoc });
+      return { status: "connected", view: "lifecycle", fetchedAt, writes: 0, id: deal.id, deal, lifecycle, sources: lifecycle.sources };
+    });
+  }
+
+  /** Milestone calendar across all deals in the loaded window (month or date range). */
+  async function calendar(url, env) {
+    const month = (url.searchParams.get("month") || "").trim();
+    const from = (url.searchParams.get("from") || "").trim();
+    const to = (url.searchParams.get("to") || "").trim();
+    const monthOk = /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+    const fromOk = /^\d{4}-\d{2}-\d{2}$/.test(from);
+    const toOk = /^\d{4}-\d{2}-\d{2}$/.test(to);
+    if (!monthOk && !(fromOk && toOk)) {
+      return { status: "error", message: "month (YYYY-MM) or from+to (YYYY-MM-DD) is required" };
+    }
+    const { deals, sources } = await gather(env, 2, 2);
+    const today = todayIso();
+    const events = [];
+    const push = (d, date, type, label, status, extra = {}) => {
+      if (!date) return;
+      events.push({
+        id: `${d.id}:${type}:${date}`,
+        date,
+        type,
+        label,
+        status,
+        dealId: d.id,
+        dealName: d.name,
+        ticker: d.ticker || "",
+        exchange: d.exchange || "",
+        country: d.country || "",
+        stage: d.stage,
+        stageLabel: d.stageLabel,
+        ...extra,
+      });
+    };
+    for (const d of deals) {
+      const withdrawn = d.status === "withdrawn";
+      const sched = (date) => (date <= today ? "completed" : "scheduled");
+      if (d.openDate) push(d, d.openDate, "opening", "IPO opens", withdrawn ? "cancelled" : sched(d.openDate));
+      if (d.closeDate) push(d, d.closeDate, "closing", "IPO closes", withdrawn && d.closeDate > today ? "cancelled" : sched(d.closeDate));
+      if (d.filedDate) push(d, d.filedDate, "filing", d.countryIso === "IND" ? "DRHP filing" : "Registration statement filed", d.filedDate <= today ? "completed" : "scheduled");
+      if (d.withdrawDate) push(d, d.withdrawDate, "withdrawn", "IPO withdrawn", "cancelled");
+      if (d.listingDate) push(d, d.listingDate, "listing", d.stage === "listed" || d.stage === "recently-listed" ? "Exchange listing" : "Listing / priced date", sched(d.listingDate));
+      else if (!withdrawn && d.countryIso !== "IND" && d.expectedDate) {
+        const late = d.expectedDate < today;
+        push(d, d.expectedDate, "listing", late ? "Expected listing (date passed)" : "Expected listing", late ? "delayed" : "scheduled", { expected: true });
+      }
+    }
+    const inRange = (e) => (monthOk ? e.date.startsWith(month) : e.date >= from && e.date <= to);
+    const rows = events.filter(inRange).sort((a, b) => a.date.localeCompare(b.date) || a.dealName.localeCompare(b.dealName) || a.type.localeCompare(b.type));
+    const counts = { opening: 0, closing: 0, filing: 0, listing: 0, withdrawn: 0 };
+    for (const e of rows) counts[e.type] = (counts[e.type] || 0) + 1;
+    return {
+      status: "connected",
+      view: "calendar",
+      fetchedAt: new Date().toISOString(),
+      writes: 0,
+      month: monthOk ? month : "",
+      from: fromOk ? from : "",
+      to: toOk ? to : "",
+      total: rows.length,
+      counts,
+      events: rows,
+      unavailableTypes: [
+        { type: "allotment", label: "Allotment finalisation", note: "Not published in the connected feeds (Nasdaq IPO calendar, NSE current issues). Check the registrar and exchange notices." },
+        { type: "refund", label: "Refund initiation", note: "Not published in the connected feeds. Check the RHP and exchange notices." },
+        { type: "demat", label: "Demat credit", note: "Not published in the connected feeds. Check the registrar and depository notices." },
+      ],
+      sources,
+      notes: [
+        "Calendar events are built from dated deal records in the loaded window (about two months back and two months ahead, plus open and forthcoming NSE issues).",
+        "Opening, closing, filing, listing and withdrawal dates come from the feeds and keep the actual or scheduled status. Allotment, refund and demat dates are not published by the connected feeds and are never invented.",
+        "Expected listing dates from the Nasdaq calendar are scheduled dates, not confirmed listing dates. Click an event to open the IPO profile.",
+      ],
+    };
+  }
+
   async function request(url, env) {
     const view = (url.searchParams.get("view") || "radar").toLowerCase();
     try {
@@ -1342,11 +1766,13 @@ export function createIpoIntel(deps) {
         if (!id) return { status: "error", message: "id is required" };
         return await profile(id, env);
       }
-      if (view === "ownership" || view === "performance" || view === "subscription") {
+      if (view === "calendar") return await calendar(url, env);
+      if (view === "ownership" || view === "performance" || view === "subscription" || view === "lifecycle") {
         const id = (url.searchParams.get("id") || "").trim();
         if (!id) return { status: "error", message: "id is required" };
         if (view === "ownership") return await ownershipView(id, env);
         if (view === "performance") return await performanceView(id, env);
+        if (view === "lifecycle") return await lifecycleView(id, env);
         return await subscriptionView(id, env);
       }
       if (view === "ai") {

@@ -105,6 +105,8 @@ const TABS: { id: string; label: string; short: string }[] = [
   { id: "radar", label: "MARKET RADAR", short: "Radar" },
   { id: "search", label: "UNIFIED SEARCH", short: "Search" },
   { id: "profile", label: "IPO PROFILE", short: "Profile" },
+  { id: "lifecycle", label: "IPO LIFECYCLE DASHBOARD", short: "Lifecycle" },
+  { id: "calendar", label: "IPO MILESTONE CALENDAR", short: "Calendar" },
   { id: "subscription", label: "SUBSCRIPTION", short: "Subscription" },
   { id: "fundamentals", label: "FUNDAMENTALS & VALUATION", short: "Fundamentals" },
   { id: "ownership", label: "OWNERSHIP & INSTITUTIONS", short: "Ownership" },
@@ -155,6 +157,8 @@ export function ipoIntelligenceMarkup(): string {
         <div class="ipo-intel-pane" data-ii-pane="radar"></div>
         <div class="ipo-intel-pane" data-ii-pane="search" hidden></div>
         <div class="ipo-intel-pane" data-ii-pane="profile" hidden></div>
+        <div class="ipo-intel-pane" data-ii-pane="lifecycle" hidden></div>
+        <div class="ipo-intel-pane" data-ii-pane="calendar" hidden></div>
         <div class="ipo-intel-pane" data-ii-pane="subscription" hidden></div>
         <div class="ipo-intel-pane" data-ii-pane="fundamentals" hidden></div>
         <div class="ipo-intel-pane" data-ii-pane="ownership" hidden></div>
@@ -202,6 +206,18 @@ export function mountIpoIntelligence(root: ParentNode): void {
   const extraLoading = new Set<string>();
   const extraErrors = new Map<string, string>();
   let msg = "";
+  let subSeriesOn: Record<string, boolean> = { total: true, qib: true, nii: true, retail: true, employee: true, shareholder: true };
+  let perfRange = "ALL";
+  let perfShowBenchmark = true;
+  let compareFilter = { from: "", to: "", country: "all" };
+  let compareMetric = "issueSize";
+  let calView: "month" | "week" | "list" = "month";
+  let calAnchor = new Date().toISOString().slice(0, 10);
+  let calMonth = new Date().toISOString().slice(0, 7);
+  let calCache = new Map<string, any>();
+  let calLoading = false;
+  let calError = "";
+  const chartModels = new Map<string, any>();
   let compareIds: string[] = loadStore<string[]>(K.compare, []);
   let watchIds: string[] = loadStore<string[]>(K.watch, []);
   let notes: Record<string, { id: string; text: string; at: string }[]> = loadStore(K.notes, {});
@@ -261,8 +277,8 @@ export function mountIpoIntelligence(root: ParentNode): void {
       });
   };
 
-  /* Subscription, ownership and listing performance load as separate requests so each API call stays light. */
-  const ensureExtra = (id: string, kind: "subscription" | "ownership" | "performance", after?: () => void) => {
+  /* Subscription, ownership, lifecycle and listing performance load as separate requests so each API call stays light. */
+  const ensureExtra = (id: string, kind: "subscription" | "ownership" | "performance" | "lifecycle", after?: () => void) => {
     const key = `${id}:${kind}`;
     if (!id || extraCache.has(key) || extraLoading.has(key)) return;
     extraLoading.add(key);
@@ -276,7 +292,7 @@ export function mountIpoIntelligence(root: ParentNode): void {
       .finally(() => {
         extraLoading.delete(key);
         if (after) after();
-        else if (tab === kind) renderTab();
+        if (tab === kind || tab === "lifecycle") renderTab();
       });
   };
 
@@ -564,6 +580,274 @@ export function mountIpoIntelligence(root: ParentNode): void {
     });
   };
 
+  /* ---------------- chart helpers ---------------- */
+
+  const SUB_LINE = [
+    { key: "total", label: "Total", color: "#00E676" },
+    { key: "retail", label: "Retail", color: "#5FBCFF" },
+    { key: "qib", label: "QIB", color: "#FFB74D" },
+    { key: "nii", label: "NII", color: "#C792EA" },
+    { key: "employee", label: "Employee", color: "#9AA4AD" },
+    { key: "shareholder", label: "Shareholder", color: "#FF8A8A" },
+  ];
+  const PERF_RANGES: [string, number][] = [["1M", 31], ["3M", 92], ["6M", 183], ["1Y", 366], ["ALL", 0]];
+  const MS_LABEL: Record<string, string> = { completed: "COMPLETED", upcoming: "UPCOMING", delayed: "DELAYED", cancelled: "CANCELLED", unavailable: "UNAVAILABLE" };
+  const CAL_TYPE_LABEL: Record<string, string> = { opening: "Open", closing: "Close", filing: "File", listing: "List", withdrawn: "Wdrn" };
+  const todayStr = () => new Date().toISOString().slice(0, 10);
+  const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  const monthAdd = (month: string, delta: number) => {
+    const [y, m] = month.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  };
+  const weekStartOf = (iso: string) => addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const signed = (v: number | null | undefined, digits = 2) => (v == null || !Number.isFinite(Number(v)) ? "—" : `${Number(v) >= 0 ? "+" : "−"}${fmtNum(Math.abs(Number(v)), digits)}%`);
+  const signedAbs = (v: number | null | undefined, cur = "") => (v == null || !Number.isFinite(Number(v)) ? "—" : `${Number(v) >= 0 ? "+" : "−"}${fmtNum(Math.abs(Number(v)))}${cur ? ` ${cur}` : ""}`);
+  const chartW = () => ((section.getBoundingClientRect().width || 720) < 600 ? 360 : 720);
+  const niceTicks = (min: number, max: number, count = 4): number[] => {
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return [];
+    if (min === max) {
+      const pad = Math.abs(min) * 0.05 || 1;
+      min -= pad;
+      max += pad;
+    }
+    const raw = (max - min) / count;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+    const norm = raw / mag;
+    const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+    const start = Math.floor(min / step) * step;
+    const end = Math.ceil(max / step) * step;
+    const out: number[] = [];
+    for (let v = start; v <= end + step * 0.001; v += step) out.push(Math.round(v * 1e6) / 1e6);
+    return out;
+  };
+
+  /* ---------------- interactive subscription chart ---------------- */
+
+  const subChartCard = (p: Profile, s: any): string => {
+    const hist: any[] = Array.isArray(s.history) ? s.history : [];
+    const openDate = s.openDate || p.deal.openDate || "";
+    const head = cardHead("Interactive subscription chart · day-wise multiple", hist.length ? `${hist.length} STORED DAY${hist.length === 1 ? "" : "S"}` : "NO DAILY SNAPSHOTS", hist.length ? "green" : "amber");
+    const meta = `<p class="ii-muted">X-axis: IPO subscription day (Day 1 = opening day${openDate ? `, ${esc(openDate)}` : ""}). Y-axis: subscription multiple (times subscribed, ×). Source: ${esc(s.source || "NSE India issue information")} · last updated ${esc(fmtTime(s.fetchedAt || ""))}. Values are delayed NSE snapshots. Missing days are gaps in the line, not interpolated values.</p>`;
+    if (!hist.length) {
+      return `<div class="ii-card">${head}${meta}${empty("DAY-WISE SUBSCRIPTION CHART UNAVAILABLE", esc(s.historyNote || "No stored daily snapshots are available for this IPO."))}</div>`;
+    }
+    const dayOf = (h: any, i: number): number => {
+      if (h.day != null && Number.isFinite(Number(h.day)) && Number(h.day) >= 1) return Number(h.day);
+      if (openDate && /^\d{4}-\d{2}-\d{2}$/.test(String(h.date || ""))) {
+        const d = Math.round((Date.parse(`${h.date}T00:00:00Z`) - Date.parse(`${openDate}T00:00:00Z`)) / 86400000) + 1;
+        if (d >= 1) return d;
+      }
+      return i + 1;
+    };
+    const rows = hist.map((h, i) => ({ ...h, dayIndex: dayOf(h, i) })).sort((a, b) => a.dayIndex - b.dayIndex || String(a.date).localeCompare(String(b.date)));
+    const defs = SUB_LINE.map((x) => {
+      const vals = rows.map((r) => (r[x.key] == null || !Number.isFinite(Number(r[x.key])) ? null : Number(r[x.key])));
+      return { ...x, get: (r: any) => (r[x.key] == null || !Number.isFinite(Number(r[x.key])) ? null : Number(r[x.key])), has: vals.some((v) => v != null), values: vals.filter((v) => v != null) as number[] };
+    }).filter((x) => x.has);
+    const on = (key: string) => subSeriesOn[key] !== false;
+    const visible = defs.filter((d) => on(d.key));
+    const legend = `<div class="ii-legend" role="group" aria-label="Subscription series visibility">${defs.map((d) => `<button type="button" class="ii-legend-btn${on(d.key) ? " is-on" : ""}" data-ii-act="sub-series-toggle" data-series="${d.key}" aria-pressed="${on(d.key)}"><i style="background:${d.color}"></i>${esc(d.label)}</button>`).join("")}</div>`;
+    const summary = (() => {
+      const latest = rows[rows.length - 1];
+      const tiles: [string, string][] = [];
+      tiles.push(["Total (latest stored)", s.total != null ? `${fmtNum(s.total)}×` : latest && latest.total != null ? `${fmtNum(latest.total)}×` : "Not published"]);
+      for (const c of s.categories || []) if (c.value != null) tiles.push([c.name, `${fmtNum(c.value)}×`]);
+      if (s.consolidated && s.consolidated.available && s.consolidated.total != null) tiles.push(["NSE + BSE total", `${fmtNum(s.consolidated.total)}×`]);
+      if (latest) tiles.push(["Latest snapshot", `${esc(String(latest.date || ""))}${latest.fetchedAt ? ` · ${esc(fmtTime(latest.fetchedAt))}` : ""}`]);
+      return `<div class="ii-stats">${tiles.map(([k, v]) => `<div class="ii-stat"><b>${esc(v)}</b><i>${esc(k)}</i></div>`).join("")}</div>`;
+    })();
+    if (!visible.length) {
+      return `<div class="ii-card">${head}${legend}<p class="ii-muted">All series are hidden. Turn a series on to draw it.</p>${summary}${meta}</div>`;
+    }
+    const allVals = visible.flatMap((d) => d.values);
+    const maxV = allVals.length ? Math.max(...allVals) : 1;
+    const W = chartW();
+    const narrow = W < 560;
+    const H = narrow ? 236 : 286;
+    const padL = narrow ? 38 : 48;
+    const padR = 14;
+    const padT = 16;
+    const padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const minDay = Math.min(...rows.map((r) => r.dayIndex));
+    const maxDay = Math.max(...rows.map((r) => r.dayIndex));
+    const spanDay = maxDay - minDay;
+    const xS = (d: number) => (spanDay === 0 ? padL + plotW / 2 : padL + ((d - minDay) / spanDay) * plotW);
+    const yTicks = niceTicks(0, maxV, narrow ? 3 : 4);
+    const yMax = Math.max(maxV, yTicks[yTicks.length - 1] || 1);
+    const yS = (v: number) => padT + plotH - (v / yMax) * plotH;
+    const xTicks: number[] = [];
+    const xStep = Math.max(1, Math.ceil((spanDay || 1) / (narrow ? 4 : 6)));
+    for (let d = minDay; d <= maxDay; d += xStep) xTicks.push(d);
+    if (xTicks[xTicks.length - 1] !== maxDay) xTicks.push(maxDay);
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`Subscription multiple by day for ${p.deal.name}`)}">`;
+    for (const t of yTicks) svg += `<line x1="${padL}" x2="${W - padR}" y1="${yS(t).toFixed(1)}" y2="${yS(t).toFixed(1)}" stroke="rgba(191,197,202,0.12)" stroke-width="1" /><text x="${padL - 6}" y="${(yS(t) + 3).toFixed(1)}" text-anchor="end" font-size="${narrow ? 9 : 10}" fill="#8b949b">${esc(fmtNum(t, 1))}×</text>`;
+    for (const d of xTicks) svg += `<text x="${xS(d).toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="${narrow ? 9 : 10}" fill="#8b949b">D${d}</text>`;
+    for (const def of visible) {
+      const segs: { x: number; y: number }[][] = [];
+      let cur: { x: number; y: number }[] = [];
+      let prev: number | null = null;
+      for (const r of rows) {
+        const raw = def.get(r);
+        if (raw == null) {
+          if (cur.length) {
+            segs.push(cur);
+            cur = [];
+          }
+          prev = null;
+          continue;
+        }
+        if (prev != null && r.dayIndex - prev > 1) {
+          if (cur.length) {
+            segs.push(cur);
+            cur = [];
+          }
+        }
+        cur.push({ x: xS(r.dayIndex), y: yS(raw) });
+        prev = r.dayIndex;
+      }
+      if (cur.length) segs.push(cur);
+      for (const seg of segs) {
+        if (seg.length >= 2) svg += `<polyline points="${seg.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}" fill="none" stroke="${def.color}" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" />`;
+        for (const pt of seg) svg += `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="2.7" fill="${def.color}" />`;
+      }
+    }
+    svg += `<line x1="${padL}" x2="${W - padR}" y1="${padT + plotH}" y2="${padT + plotH}" stroke="rgba(191,197,202,0.25)" stroke-width="1" /></svg>`;
+    const chartId = `sub-${p.deal.id}`;
+    chartModels.set(chartId, {
+      W,
+      cols: rows.map((r) => ({
+        x: xS(r.dayIndex),
+        day: r.dayIndex,
+        date: r.date || "",
+        values: visible.map((d) => ({ label: d.label, color: d.color, raw: d.get(r) })),
+      })),
+      tip: (c: any) => `<b>${esc(c.date)} · Day ${c.day}</b>${c.values.map((v: any) => `<span><i style="background:${v.color}"></i>${esc(v.label)}: <b>${v.raw == null ? "—" : `${fmtNum(v.raw)}×`}</b></span>`).join("")}`,
+    });
+    const detailRows = rows.map((r) => `<tr><td>Day ${r.dayIndex}</td><td>${esc(String(r.date || "—"))}</td><td>${r.total != null ? `${esc(fmtNum(r.total))}×` : "—"}</td><td>${r.qib != null ? `${esc(fmtNum(r.qib))}×` : "—"}</td><td>${r.nii != null ? `${esc(fmtNum(r.nii))}×` : "—"}</td><td>${r.retail != null ? `${esc(fmtNum(r.retail))}×` : "—"}</td><td>${r.employee != null ? `${esc(fmtNum(r.employee))}×` : "—"}</td><td>${r.shareholder != null ? `${esc(fmtNum(r.shareholder))}×` : "—"}</td></tr>`).join("");
+    const details = `<details class="ii-details"><summary>Expand day-wise subscription details (${rows.length} day${rows.length === 1 ? "" : "s"})</summary><div class="ii-table-wrap"><table class="ii-table"><thead><tr><th>Day</th><th>Date</th><th>Total</th><th>QIB</th><th>NII</th><th>Retail</th><th>Employee</th><th>Shareholder</th></tr></thead><tbody>${detailRows}</tbody></table></div><p class="ii-muted">Each row is one stored NSE snapshot (India time). “—” means the category was not published that day; it is not estimated.</p></details>`;
+    return `<div class="ii-card">${head}${legend}<div class="ii-fchart" data-chart-id="${esc(chartId)}">${svg}<div class="ii-chart-tip" hidden></div></div><p class="ii-muted">Tap or hover a day to see each visible series. A line breaks when a day is missing or a category value is not published; no value is interpolated.</p>${summary}${details}${meta}<p class="ii-muted">${esc(s.chartNote || s.historyNote || "")}</p></div>`;
+  };
+
+  /* ---------------- interactive listing performance chart ---------------- */
+
+  const perfChartCard = (p: Profile, pf: any): string => {
+    const cur = pf.currency || p.deal.currency || "";
+    const head = cardHead("Interactive listing performance chart", pf.available ? "DELAYED DAILY · YAHOO FINANCE" : "UNAVAILABLE", pf.available ? "green" : "amber");
+    const basic = (body: string) => `<div class="ii-card">${head}${body}</div>`;
+    if (!pf || !pf.available || !Array.isArray(pf.series) || !pf.series.length) {
+      return basic(empty("LISTING PERFORMANCE CHART UNAVAILABLE", esc((pf && pf.note) || "No reliable market price source is available for this IPO yet.")));
+    }
+    const bars = (pf.series as any[])
+      .map((b) => ({ t: String(b.t), h: b.h != null ? Number(b.h) : Number(b.c), l: b.l != null ? Number(b.l) : Number(b.c), c: Number(b.c) }))
+      .filter((b) => Number.isFinite(b.c) && /^\d{4}-\d{2}-\d{2}$/.test(b.t));
+    if (!bars.length) return basic(empty("LISTING PERFORMANCE CHART UNAVAILABLE", "No daily price bars were returned for this listing."));
+    const lastDate = bars[bars.length - 1].t;
+    const spanDays = (PERF_RANGES.find(([k]) => k === perfRange) || PERF_RANGES[PERF_RANGES.length - 1])[1];
+    const cutoff = spanDays ? addDays(lastDate, -spanDays) : "";
+    let view = cutoff ? bars.filter((b) => b.t >= cutoff) : bars.slice();
+    if (!view.length) view = bars.slice();
+    const issuePrice = pf.issuePrice ?? null;
+    const benchSeries: { t: string; c: number }[] = pf.benchmark && Array.isArray(pf.benchmark.series) ? pf.benchmark.series.filter((x: any) => Number.isFinite(Number(x.c))) : [];
+    const benchStart = pf.benchmark && pf.benchmark.startClose != null ? Number(pf.benchmark.startClose) : benchSeries.length ? Number(benchSeries[0].c) : null;
+    const benchAt = (date: string): number | null => {
+      let hit: number | null = null;
+      for (const b of benchSeries) {
+        if (b.t <= date) hit = Number(b.c);
+        else break;
+      }
+      return hit;
+    };
+    const canBench = Boolean(pf.benchmark && benchSeries.length > 1 && benchStart && issuePrice != null && perfShowBenchmark);
+    const benchVal = (date: string): number | null => {
+      if (!canBench) return null;
+      const b = benchAt(date);
+      return b == null || !benchStart || issuePrice == null ? null : (Number(issuePrice) * b) / benchStart;
+    };
+    const W = chartW();
+    const narrow = W < 560;
+    const H = narrow ? 250 : 300;
+    const padL = narrow ? 42 : 54;
+    const padR = 14;
+    const padT = 18;
+    const padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const vals: number[] = [];
+    for (const b of view) {
+      vals.push(b.c, b.h, b.l);
+      const bv = benchVal(b.t);
+      if (bv != null) vals.push(bv);
+    }
+    if (issuePrice != null) vals.push(Number(issuePrice));
+    const lo = Math.min(...vals);
+    const hi = Math.max(...vals);
+    const padRng = (hi - lo) * 0.06 || Math.abs(hi) * 0.02 || 1;
+    const yTicks = niceTicks(lo - padRng, hi + padRng, narrow ? 3 : 5);
+    const yMin = Math.min(yTicks[0] ?? lo, lo - padRng);
+    const yMax = Math.max(yTicks[yTicks.length - 1] ?? hi, hi + padRng);
+    const n = view.length;
+    const xS = (i: number) => (n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
+    const yS = (v: number) => padT + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH;
+    const money = (v: number | null | undefined) => (v == null || !Number.isFinite(Number(v)) ? "—" : `${fmtNum(Number(v))}${cur ? ` ${cur}` : ""}`);
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`Listing price performance for ${p.deal.name}`)}">`;
+    svg += `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="rgba(3,5,5,0.45)" />`;
+    for (const t of yTicks) svg += `<line x1="${padL}" x2="${W - padR}" y1="${yS(t).toFixed(1)}" y2="${yS(t).toFixed(1)}" stroke="rgba(191,197,202,0.12)" stroke-width="1" /><text x="${padL - 6}" y="${(yS(t) + 3).toFixed(1)}" text-anchor="end" font-size="${narrow ? 9 : 10}" fill="#8b949b">${esc(fmtNum(t, 2))}</text>`;
+    const xIdx = Array.from(new Set([0, Math.floor((n - 1) / 2), n - 1]));
+    for (const i of xIdx) svg += `<text x="${xS(i).toFixed(1)}" y="${H - 14}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}" font-size="${narrow ? 9 : 10}" fill="#8b949b">${esc(view[i].t)}</text>`;
+    if (issuePrice != null) {
+      const y = yS(Number(issuePrice));
+      svg += `<line x1="${padL}" x2="${W - padR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#BFC5CA" stroke-width="1.2" stroke-dasharray="5 4" /><text x="${W - padR - 2}" y="${(y - 5).toFixed(1)}" text-anchor="end" font-size="${narrow ? 9 : 10}" fill="#BFC5CA">Issue ${esc(fmtNum(Number(issuePrice)))}</text>`;
+    }
+    const listingBar = bars.find((b) => b.t === pf.listingDate);
+    if (listingBar && view[0].t <= listingBar.t) {
+      const i = view.findIndex((b) => b.t === listingBar.t);
+      if (i >= 0) {
+        const x = xS(i);
+        svg += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${yS(listingBar.h).toFixed(1)}" y2="${yS(listingBar.l).toFixed(1)}" stroke="#5FBCFF" stroke-width="2" /><line x1="${(x - 5).toFixed(1)}" x2="${(x + 5).toFixed(1)}" y1="${yS(listingBar.h).toFixed(1)}" y2="${yS(listingBar.h).toFixed(1)}" stroke="#5FBCFF" stroke-width="2" /><line x1="${(x - 5).toFixed(1)}" x2="${(x + 5).toFixed(1)}" y1="${yS(listingBar.l).toFixed(1)}" y2="${yS(listingBar.l).toFixed(1)}" stroke="#5FBCFF" stroke-width="2" /><circle cx="${x.toFixed(1)}" cy="${yS(listingBar.c).toFixed(1)}" r="3.2" fill="#5FBCFF" /><text x="${Math.min(W - padR - 2, x + 7).toFixed(1)}" y="${(yS(listingBar.h) - 6).toFixed(1)}" font-size="${narrow ? 9 : 10}" fill="#8fd0ff" text-anchor="${narrow && x > W * 0.62 ? "end" : "start"}">H ${esc(fmtNum(listingBar.h))} / L ${esc(fmtNum(listingBar.l))}</text>`;
+      }
+    }
+    if (canBench) {
+      const segsB: { t: string; x: number; y: number }[] = [];
+      for (let i = 0; i < n; i++) {
+        const bv = benchVal(view[i].t);
+        if (bv != null) segsB.push({ t: view[i].t, x: xS(i), y: yS(bv) });
+      }
+      if (segsB.length >= 2) svg += `<polyline points="${segsB.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}" fill="none" stroke="#FFB74D" stroke-width="1.5" stroke-dasharray="4 3" stroke-linejoin="round" />`;
+    }
+    if (n >= 2) svg += `<polyline points="${view.map((b, i) => `${xS(i).toFixed(1)},${yS(b.c).toFixed(1)}`).join(" ")}" fill="none" stroke="#00E676" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`;
+    svg += `<circle cx="${xS(n - 1).toFixed(1)}" cy="${yS(view[n - 1].c).toFixed(1)}" r="3.2" fill="#00E676" /></svg>`;
+    const chartId = `perf-${p.deal.id}`;
+    chartModels.set(chartId, {
+      W,
+      cols: view.map((b, i) => {
+        const chg = issuePrice != null ? b.c - Number(issuePrice) : null;
+        const chgPct = issuePrice ? (chg! / Number(issuePrice)) * 100 : null;
+        const bv = benchVal(b.t);
+        const bChgPct = bv != null && issuePrice ? ((bv - Number(issuePrice)) / Number(issuePrice)) * 100 : null;
+        return { x: xS(i), t: b.t, h: b.h, l: b.l, c: b.c, chg, chgPct, bv, bChgPct };
+      }),
+      tip: (c: any) => `<b>${esc(c.t)}</b><span>Close: <b>${esc(money(c.c))}</b></span><span>High / low: ${esc(money(c.h))} / ${esc(money(c.l))}</span><span>vs issue: <b>${esc(signedAbs(c.chg, cur))} (${esc(signed(c.chgPct))})</b></span>${c.bv != null ? `<span><i style="background:#FFB74D"></i>Benchmark rebased: ${esc(money(c.bv))} (${esc(signed(c.bChgPct))})</span>` : ""}`,
+    });
+    const rangeBtns = `<div class="ii-legend" role="group" aria-label="Chart date range">${PERF_RANGES.map(([k]) => `<button type="button" class="ii-legend-btn${perfRange === k ? " is-on" : ""}" data-ii-act="perf-range" data-range="${k}" aria-pressed="${perfRange === k}">${k === "ALL" ? "Since listing" : k}</button>`).join("")}${pf.benchmark && benchSeries.length > 1 ? `<button type="button" class="ii-legend-btn${canBench ? " is-on" : ""}" data-ii-act="perf-bench-toggle" aria-pressed="${canBench}"><i style="background:#FFB74D"></i>${esc(pf.benchmark.name || "Benchmark")}</button>` : ""}</div>`;
+    const stats: [string, string][] = [
+      ["Issue price · official published band midpoint", money(pf.issuePrice)],
+      ["Listing price · first daily close (delayed)", money(pf.listingPrice)],
+      ["Listing-day high / low (delayed)", `${fmtNum(pf.listingHigh)} / ${fmtNum(pf.listingLow)}${cur ? ` ${cur}` : ""}`],
+      ["Listing gain/loss (vs issue)", `${signedAbs(pf.listingGainAbs, cur)} · ${signed(pf.listingGainPct)}`],
+      ["Latest price (delayed)", `${money(pf.currentPrice)} · ${fmtDate(pf.currentDate)}`],
+      ["Change since issue", `${signedAbs(pf.sinceListingAbs, cur)} · ${signed(pf.sinceListingPct)}`],
+      ["Change since listing close", `${signedAbs(pf.sinceListingPriceAbs, cur)} · ${signed(pf.sinceListingPricePct)}`],
+      ["Benchmark (delayed daily)", pf.benchmark ? `${pf.benchmark.name} ${signed(pf.benchmark.returnPct)} from ${fmtDate(pf.benchmark.from)} · vs benchmark ${signed(pf.relativeToBenchmarkPct)}` : "Unavailable"],
+    ];
+    const legendKey = `<p class="ii-chart-key"><span><i style="background:#00E676"></i>Daily close (delayed)</span><span><i style="background:#BFC5CA"></i>Issue price (official)</span><span><i style="background:#5FBCFF"></i>Listing day high/low & close</span>${canBench ? `<span><i style="background:#FFB74D"></i>${esc(pf.benchmark.name)} rebased to issue price</span>` : ""}</p>`;
+    const kinds = pf.priceKinds || {};
+    const body = `${rangeBtns}<div class="ii-fchart" data-chart-id="${esc(chartId)}">${svg}<div class="ii-chart-tip" hidden></div></div>${legendKey}<div class="ii-stats">${stats.map(([k, v]) => `<div class="ii-stat"><b>${esc(v)}</b><i>${esc(k)}</i></div>`).join("")}</div><p class="ii-muted">Date range: ${esc(perfRange === "ALL" ? "since listing (all loaded daily bars)" : `last ${perfRange} of loaded daily bars`)}, ${view.length} of ${bars.length} bars shown · price as of ${esc(fmtTime(pf.asOf || ""))} · source: ${esc(pf.source || "Yahoo Finance chart API")} · currency ${esc(cur || "n/a")}. Entries are historical/delayed daily data and not a live quote.</p><ul class="ii-list">${[pf.priceKinds && kinds.issuePrice, kinds.listingPrice, kinds.listingHighLow, kinds.marketPrices, kinds.benchmark, `Price data status: ${pf.priceStatusLabel || "delayed daily data"}.`, ...(pf.notes || [])].filter(Boolean).map((x: string) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    return basic(body);
+  };
+
   const renderSubscription = () => {
     const host = pane("subscription");
     host.innerHTML = withProfile("Reading NSE category-wise bid details and stored daily snapshots.", (p) => {
@@ -581,8 +865,6 @@ export function mountIpoIntelligence(root: ParentNode): void {
       const histTable = hist.length
         ? `<div class="ii-table-wrap"><table class="ii-table"><thead><tr><th>Date (India time)</th><th>Total</th><th>QIB</th><th>NII</th><th>Retail</th><th>Employee</th><th>Consolidated total</th></tr></thead><tbody>${hist.map((h: any) => `<tr><td>${esc(h.date)}</td><td>${h.total != null ? esc(fmtNum(h.total)) + "×" : "—"}</td><td>${h.qib != null ? esc(fmtNum(h.qib)) + "×" : "—"}</td><td>${h.nii != null ? esc(fmtNum(h.nii)) + "×" : "—"}</td><td>${h.retail != null ? esc(fmtNum(h.retail)) + "×" : "—"}</td><td>${h.employee != null ? esc(fmtNum(h.employee)) + "×" : "—"}</td><td>${h.consolidatedTotal != null ? esc(fmtNum(h.consolidatedTotal)) + "×" : "—"}</td></tr>`).join("")}</tbody></table></div>`
         : "";
-      const histSeries = hist.filter((h: any) => h.total != null).map((h: any) => ({ t: h.date, c: Number(h.total) }));
-      const histChart = histSeries.length >= 2 ? lineChart(histSeries, "Daily total subscription times", "daily snapshots") : "";
       return `
         ${statusLine(p)}
         <div class="ii-card">${cardHead("6 · Subscription Intelligence", s.available ? "DELAYED · NSE" : "UNAVAILABLE", s.available ? "green" : "amber")}
@@ -594,25 +876,13 @@ export function mountIpoIntelligence(root: ParentNode): void {
           <p class="ii-muted">${esc(s.comparisonNote || "")}</p>
           ${s.sourceUrl ? `<p class="ii-muted">Official issue page: <a class="ii-link" href="${esc(safeUrl(s.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(s.source || "NSE")} ↗</a></p>` : ""}
         </div>
-        <div class="ii-card">${cardHead("Daily demand", hist.length ? `${hist.length} DAY${hist.length === 1 ? "" : "S"} STORED` : "NO DAILY SNAPSHOTS YET")}
-          ${histChart}
+        ${subChartCard(p, s)}
+        <div class="ii-card">${cardHead("Day-wise subscription values", hist.length ? `${hist.length} STORED DAY${hist.length === 1 ? "" : "S"}` : "NO DAILY SNAPSHOTS YET")}
           ${histTable}
           <p class="ii-muted">${esc(s.historyNote || "Day-wise subscription history is not available.")}</p>
         </div>
         ${sourcesList(p, ex ? ex.sources || [] : [])}`;
     });
-  };
-
-  const lineChart = (series: { t: string; c: number }[], label: string, metaWord = "daily closes"): string => {
-    if (!series.length) return "";
-    const w = 720;
-    const h = 180;
-    const vals = series.map((s) => s.c);
-    const min = Math.min(...vals);
-    const max = Math.max(...vals);
-    const span = max - min || 1;
-    const pts = series.map((s, i) => `${((i / Math.max(1, series.length - 1)) * w).toFixed(1)},${(h - 14 - ((s.c - min) / span) * (h - 28)).toFixed(1)}`).join(" ");
-    return `<div class="ii-chart"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#00E676" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" /><line x1="0" x2="${w}" y1="${h - 14}" y2="${h - 14}" stroke="rgba(191,197,202,0.18)" stroke-width="1" /></svg><div class="ii-chart-meta"><span>${esc(series[0].t)}</span><span>${series.length} ${esc(metaWord)} · low ${esc(fmtNum(min))} · high ${esc(fmtNum(max))}</span><span>${esc(series[series.length - 1].t)}</span></div></div>`;
   };
 
   const renderOwnership = () => {
@@ -668,12 +938,12 @@ export function mountIpoIntelligence(root: ParentNode): void {
             ["Benchmark", pf.benchmark ? `${esc(pf.benchmark.name)} (${esc(pf.benchmark.symbol)}) ${esc(fmtDate(pf.benchmark.from))} → ${esc(fmtDate(pf.benchmark.to))}: ${pf.benchmark.returnPct != null ? `${pf.benchmark.returnPct >= 0 ? "+" : ""}${fmtNum(pf.benchmark.returnPct)}%` : "—"}` : "Benchmark data unavailable"],
             ["Return vs benchmark (since issue)", pf.relativeToBenchmarkPct != null ? `${pf.relativeToBenchmarkPct >= 0 ? "+" : ""}${fmtNum(pf.relativeToBenchmarkPct)}%` : "Not available"],
           ])}
-          ${lineChart(pf.series || [], `Daily closing price since listing for ${p.deal.name}`)}
           <ul class="ii-list">${(pf.notes || []).map((n: string) => `<li>${esc(n)}</li>`).join("")}</ul>`
         : empty("LISTING PERFORMANCE UNAVAILABLE", esc(pf.note || "No reliable market price source is available for this IPO yet."));
       return `
         ${statusLine(p)}
         <div class="ii-card">${cardHead("11 · Listing Performance", pf.available ? "DELAYED · YAHOO DAILY" : "UNAVAILABLE", pf.available ? "green" : "amber")}${card}</div>
+        ${perfChartCard(p, pf)}
         <div class="ii-card">${cardHead("Sector and board performance", "NOT IN FEED", "amber")}<p class="ii-muted">IPO performance by sector and SME versus mainboard comparisons need a wider listed-IPO dataset with sector labels. Those fields are not in the connected feeds, so no comparison is drawn. Mainboard US and NSE listings are labelled historical or delayed with the source time shown.</p></div>
         ${sourcesList(p, ex ? ex.sources || [] : [])}`;
     });
@@ -773,6 +1043,223 @@ export function mountIpoIntelligence(root: ParentNode): void {
     }
   };
 
+  /* ---------------- IPO LIFECYCLE DASHBOARD ---------------- */
+
+  const statusCls = (st: string) => (st === "completed" ? "done" : st === "upcoming" ? "up" : st === "delayed" ? "late" : st === "cancelled" ? "can" : "na");
+  const subDataFor = (p: Profile) => {
+    const ex = extraCache.get(`${p.deal.id}:subscription`);
+    return (ex && ex.subscription) || p.subscription || {};
+  };
+  const perfDataFor = (p: Profile) => {
+    const ex = extraCache.get(`${p.deal.id}:performance`);
+    return (ex && ex.performance) || p.performance || {};
+  };
+
+  const monthGridHtml = (month: string, events: { date: string; type: string; label: string; dealId?: string; dealName?: string }[]) => {
+    const [y, m] = month.split("-").map(Number);
+    const startOffset = new Date(`${month}-01T00:00:00Z`).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const cells: string[] = [];
+    for (let i = 0; i < startOffset; i++) cells.push(`<div class="ii-cal-cell ii-cal-blank" aria-hidden="true"></div>`);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${month}-${String(d).padStart(2, "0")}`;
+      const evs = events.filter((e) => e.date === iso);
+      const isToday = iso === todayStr();
+      cells.push(`<div class="ii-cal-cell${isToday ? " is-today" : ""}"><span class="ii-cal-day">${d}</span>${evs.slice(0, 3).map((e) => {
+        const cls = `ii-cal-ev ii-cal-${esc(e.type)}`;
+        const title = `${e.date} · ${e.label}${e.dealName ? ` · ${e.dealName}` : ""}`;
+        return e.dealId ? `<button type="button" class="${cls}" data-ii-act="profile" data-id="${esc(e.dealId)}" title="${esc(title)}">${esc(e.label)}</button>` : `<span class="${cls}" title="${esc(title)}">${esc(e.label)}</span>`;
+      }).join("")}${evs.length > 3 ? `<span class="ii-cal-more">+${evs.length - 3}</span>` : ""}</div>`);
+    }
+    return `<div class="ii-cal"><div class="ii-cal-head">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => `<span>${d}</span>`).join("")}</div><div class="ii-cal-grid">${cells.join("")}</div></div>`;
+  };
+
+  const timelineHtml = (milestones: any[]) => `<ol class="ii-tl" aria-label="IPO lifecycle milestones">${milestones.map((m: any) => `<li class="ii-tl-item ii-tl-${statusCls(m.status)}">
+      <div class="ii-tl-node" aria-hidden="true">${esc(String(m.order))}</div>
+      <div class="ii-tl-card">
+        <div class="ii-tl-top"><b>${esc(m.name)}</b><span class="ii-ms ii-ms-${esc(m.status)}">${esc(MS_LABEL[m.status] || m.status)}</span></div>
+        <div class="ii-tl-date"><b>${m.date ? esc(m.date) : "Date not published"}</b><span>${esc(m.date ? (m.dateType === "scheduled" ? "Scheduled date" : "Actual date") : "No date in connected feed")}</span></div>
+        <p>${esc(m.description || "")}</p>
+        <div class="ii-tl-foot">${m.source && m.source.url ? `<a class="ii-link" href="${esc(safeUrl(m.source.url))}" target="_blank" rel="noopener noreferrer">${esc(m.source.name || "Official source")} ↗</a>` : `<span>${esc((m.source && m.source.name) || "Source")}</span>`}<span>Updated ${esc(fmtTime(m.updatedAt || ""))}</span></div>
+      </div>
+    </li>`).join("")}</ol>`;
+
+  const dealCalendarCard = (p: Profile, milestones: any[]) => {
+    const anchor = p.deal.openDate || p.deal.listingDate || p.deal.filedDate || p.deal.expectedDate || todayStr();
+    const month = String(anchor).slice(0, 7);
+    const typeOf = (key: string) => (key === "open" ? "opening" : key === "close" ? "closing" : key === "listing" ? "listing" : "filing");
+    const shortOf = (key: string) => (key === "open" ? "Open" : key === "close" ? "Close" : key === "listing" ? "Listing" : key === "drhp" ? "DRHP" : "RHP");
+    const events = milestones.filter((m) => m.date && ["open", "close", "listing", "drhp", "rhp"].includes(m.key) && String(m.date).slice(0, 7) === month).map((m) => ({ date: m.date, type: typeOf(m.key), label: shortOf(m.key) }));
+    const rows = [["Opening date", "open"], ["Closing date", "close"], ["Allotment date", "allotment"], ["Refund date", "refund"], ["Demat credit date", "demat"], ["Listing date", "listing"]].map(([label, key]) => {
+      const m = milestones.find((x) => x.key === key);
+      return `<tr><td>${esc(label)}</td><td>${m && m.date ? esc(m.date) : "<i>Not published</i>"}</td><td><span class="ii-ms ii-ms-${esc((m && m.status) || "unavailable")}">${esc(MS_LABEL[(m && m.status) || "unavailable"])}</span></td><td>${esc((m && m.description) || "")}</td></tr>`;
+    }).join("");
+    return `<div class="ii-card">${cardHead("Milestone calendar · " + month, rows ? "6 MILESTONE TYPES" : "")}
+      <p class="ii-muted">Dates for this IPO in ${esc(month)} come from the connected feeds only. Allotment, refund and demat dates are not published by the connected feeds.</p>
+      ${monthGridHtml(month, events)}
+      <div class="ii-table-wrap"><table class="ii-table"><thead><tr><th>Milestone</th><th>Date</th><th>Status</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </div>`;
+  };
+
+  const renderLifecycle = () => {
+    const host = pane("lifecycle");
+    host.innerHTML = withProfile("Reading lifecycle milestones, subscription snapshots and listing prices.", (p) => {
+      const id = p.deal.id;
+      const lcEx = extraCache.get(`${id}:lifecycle`);
+      const lcErr = extraErrors.get(`${id}:lifecycle`);
+      if (!lcEx && !extraLoading.has(`${id}:lifecycle`)) ensureExtra(id, "lifecycle");
+      if (!extraCache.has(`${id}:subscription`) && !extraLoading.has(`${id}:subscription`)) ensureExtra(id, "subscription");
+      if (!extraCache.has(`${id}:performance`) && !extraLoading.has(`${id}:performance`)) ensureExtra(id, "performance");
+      if (!lcEx) {
+        return `${statusLine(p)}${lcErr
+          ? empty("LIFECYCLE UNAVAILABLE", esc(lcErr), `<div class="ii-actions"><button type="button" class="ii-btn" data-ii-act="lifecycle-refresh" data-id="${esc(id)}">TRY AGAIN</button></div>`)
+          : empty("LOADING IPO LIFECYCLE…", "Reading milestone dates, subscription snapshots and price data from the connected sources.")}`;
+      }
+      const lc = lcEx.lifecycle || {};
+      const ms: any[] = lc.milestones || [];
+      const pr = lc.progress || {};
+      const counts = pr.counts || {};
+      const sub = subDataFor(p);
+      const pf = perfDataFor(p);
+      const d: Deal = p.deal;
+      const subLoading = !extraCache.has(`${id}:subscription`) && extraLoading.has(`${id}:subscription`);
+      const perfLoading = !extraCache.has(`${id}:performance`) && extraLoading.has(`${id}:performance`);
+      const subCard = subLoading
+        ? `<div class="ii-card">${cardHead("Interactive subscription chart · day-wise multiple", "LOADING…")}<p class="ii-muted">Reading NSE category-wise subscription snapshots…</p></div>`
+        : subChartCard(p, sub);
+      const perfCard = perfLoading || (pf && pf.deferred && !extraCache.has(`${id}:performance`))
+        ? `<div class="ii-card">${cardHead("Interactive listing performance chart", "LOADING…")}<p class="ii-muted">Reading daily listing prices and benchmark history from Yahoo Finance…</p></div>`
+        : perfChartCard(p, pf);
+      const activityRows: { date: string; tag: string; text: string }[] = [];
+      for (const m of ms) if (m.date) activityRows.push({ date: String(m.date), tag: "MILESTONE", text: `${m.name} · ${MS_LABEL[m.status] || m.status}${m.dateType === "scheduled" ? " (scheduled)" : ""}` });
+      for (const h of sub.history || []) activityRows.push({ date: String(h.date), tag: "SUB SNAPSHOT", text: `Total ${h.total != null ? `${fmtNum(h.total)}×` : "—"}${h.qib != null ? ` · QIB ${fmtNum(h.qib)}×` : ""}${h.nii != null ? ` · NII ${fmtNum(h.nii)}×` : ""}${h.retail != null ? ` · Retail ${fmtNum(h.retail)}×` : ""}${h.fetchedAt ? ` · fetched ${fmtTime(h.fetchedAt)}` : ""}` });
+      if (pf.available && pf.listingDate) activityRows.push({ date: String(pf.listingDate), tag: "PRICE DATA", text: `First daily close ${fmtNum(pf.listingPrice)} ${pf.currency || ""} · daily prices as of ${fmtTime(pf.asOf || "")}` });
+      activityRows.push({ date: String(p.fetchedAt || "").slice(0, 10), tag: "PROFILE LOAD", text: `Profile record fetched ${fmtTime(p.fetchedAt || "")} · writes: ${p.writes ?? 0}` });
+      activityRows.sort((a, b) => b.date.localeCompare(a.date) || a.tag.localeCompare(b.tag));
+      const docs: any[] = (p.documents && p.documents.items) || [];
+      const extraSources = [
+        ...((lcEx && lcEx.sources) || []),
+        ...((extraCache.get(`${id}:subscription`) || {}).sources || []),
+        ...((extraCache.get(`${id}:performance`) || {}).sources || []),
+      ];
+      const pct = Math.min(100, Math.max(0, Number(pr.percent) || 0));
+      return `
+        ${statusLine(p)}
+        <div class="ii-card">${cardHead("Lifecycle progress · current verified stage", `${pr.completed ?? 0} / ${pr.total ?? 12} VERIFIED`, pr.outcome === "cancelled" ? "amber" : "green")}
+          <div class="ii-progress">
+            <div class="ii-progress-head"><b>${esc(pr.currentStageLabel || "Not started")}</b><span>${esc(String(pct))}% of milestones verified</span></div>
+            <div class="ii-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Lifecycle progress"><i style="width:${pct}%"></i></div>
+            <div class="ii-ms-counts">${(["completed", "upcoming", "delayed", "cancelled", "unavailable"] as string[]).map((k) => `<span class="ii-ms ii-ms-${k}">${esc(MS_LABEL[k])}: ${esc(String(counts[k] ?? 0))}</span>`).join("")}</div>
+            <p class="ii-muted">${esc(pr.note || "")}</p>
+          </div>
+        </div>
+        <div class="ii-card">${cardHead("IPO overview", d.stageLabel || "", pr.outcome === "cancelled" ? "amber" : "green")}${kv([
+          ["Stage", `<span class="ii-st ii-st-${stageCls(d.stage)}">${esc(d.stageLabel)}</span>`],
+          ["Ticker · exchange", esc(`${d.ticker || "—"} · ${d.exchange || "—"}`)],
+          ["Country", esc(d.country || "—")],
+          ["Price band", esc(d.priceText || "Not announced")],
+          ["Issue size", d.offerValue != null ? `${esc(fmtMoney(d.offerValue, d.currency))}${d.offerValueEstimated ? " *" : ""}` : "Not published"],
+          ["Open / close", esc(`${d.openDate || "—"} → ${d.closeDate || "—"}`)],
+          ["Listing / expected", esc(d.listingDate || d.expectedDate || "—")],
+          ["Official link", d.sourceUrl ? `<a class="ii-link" href="${esc(safeUrl(d.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(d.source || "Provider page")} ↗</a>` : "Not available"],
+        ])}<div class="ii-actions"><button type="button" class="ii-btn" data-ii-act="tab" data-tab="profile">RESEARCH PROFILE</button><button type="button" class="ii-btn" data-ii-act="tab" data-tab="risk">OFFICIAL DOCUMENTS</button><button type="button" class="ii-btn" data-ii-act="tab" data-tab="subscription">SUBSCRIPTION TAB</button><button type="button" class="ii-btn" data-ii-act="tab" data-tab="performance">PERFORMANCE TAB</button></div></div>
+        <div class="ii-card">${cardHead("Lifecycle timeline · announcement to listing", "12 MILESTONES")}
+          ${timelineHtml(ms)}
+          <ul class="ii-list">${(lc.notes || []).map((n: string) => `<li>${esc(n)}</li>`).join("")}</ul>
+        </div>
+        ${subCard}
+        ${perfCard}
+        ${dealCalendarCard(p, ms)}
+        <div class="ii-card">${cardHead("Official documents", docs.length ? `${docs.length} LINK${docs.length === 1 ? "" : "S"}` : "NO DOCUMENTS", docs.length ? "green" : "amber")}
+          ${docs.length ? `<div class="ii-list">${docs.slice(0, 14).map((x: any) => `<li><a class="ii-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.form || x.group || "Document")} · ${esc(x.title || x.url)} ↗</a>${x.date ? ` <span class="ii-dim">${esc(fmtDate(x.date))}</span>` : ""} <span class="ii-dim">${esc(x.source || "")}</span></li>`).join("")}</div>${docs.length > 14 ? `<p class="ii-muted">${docs.length - 14} more in the Risk &amp; Documents tab.</p>` : ""}` : empty("NO DOCUMENTS RETURNED", "No official document link was returned by the connected sources for this IPO.")}
+        </div>
+        <div class="ii-card">${cardHead("Activity history", `${activityRows.length} RECORDS`)}
+          <p class="ii-muted">Dated records kept for this IPO: lifecycle milestones, each stored daily subscription snapshot and the price data fetch. New records are added; earlier records are kept.</p>
+          <div class="ii-table-wrap"><table class="ii-table"><thead><tr><th>Date</th><th>Record</th><th>Detail</th></tr></thead><tbody>${activityRows.map((r) => `<tr><td>${esc(r.date || "—")}</td><td><span class="ii-ms ii-ms-na">${esc(r.tag)}</span></td><td>${esc(r.text)}</td></tr>`).join("")}</tbody></table></div>
+        </div>
+        <div class="ii-card">${cardHead("Data sources", `${((p.sources || []).length + extraSources.length)} LISTED`)}${sourcesList(p, extraSources)}</div>
+        <p class="ii-msg" data-ii-msg aria-live="polite">${esc(msg)}</p>`;
+    });
+  };
+
+  /* ---------------- IPO MILESTONE CALENDAR ---------------- */
+
+  const calParams = () => {
+    if (calView === "week") {
+      const from = weekStartOf(calAnchor);
+      const to = addDays(from, 6);
+      return { key: `range:${from}:${to}`, query: `view=calendar&from=${from}&to=${to}` };
+    }
+    return { key: `month:${calMonth}`, query: `view=calendar&month=${calMonth}` };
+  };
+
+  const loadCalendar = async () => {
+    const { key, query } = calParams();
+    if (calCache.has(key)) {
+      if (tab === "calendar") renderCalendar();
+      return;
+    }
+    calLoading = true;
+    calError = "";
+    if (tab === "calendar") renderCalendar();
+    try {
+      const data = await apiGet(`/api/ipo-intel?${query}`);
+      calCache.set(key, data);
+    } catch (err) {
+      calError = err instanceof Error ? err.message : String(err);
+    } finally {
+      calLoading = false;
+      if (tab === "calendar" && calParams().key === key) renderCalendar();
+    }
+  };
+
+  const renderCalendar = () => {
+    const host = pane("calendar");
+    const { key } = calParams();
+    const data = calCache.get(key);
+    const events: any[] = data && Array.isArray(data.events) ? data.events : [];
+    const loading = calLoading && !data;
+    const err = calError && !data ? calError : "";
+    const [my, mm] = calMonth.split("-").map(Number);
+    const monthLabel = new Date(Date.UTC(my, (mm || 1) - 1, 1)).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+    const ws = weekStartOf(calAnchor);
+    const title = calView === "week" ? `${ws} → ${addDays(ws, 6)}` : monthLabel;
+    const evBtn = (e: any) => `<button type="button" class="ii-cal-event ii-type-${esc(e.type)}" data-ii-act="profile" data-id="${esc(e.dealId)}"><span class="ii-cal-edate">${esc(e.date)}</span><b>${esc(e.label)}</b><span class="ii-cal-ename">${esc(e.dealName)}${e.ticker ? ` · ${esc(e.ticker)}` : ""}${e.exchange ? ` · ${esc(e.exchange)}` : ""}</span><span class="ii-ms ii-ms-${esc(e.status)}">${esc(MS_LABEL[e.status] || e.status)}</span></button>`;
+    const controls = `<div class="ii-cal-ctl">
+      <div class="ii-legend" role="group" aria-label="Calendar view">${([["month", "Month"], ["week", "Week"], ["list", "List"]] as [string, string][]).map(([k, lbl]) => `<button type="button" class="ii-legend-btn${calView === k ? " is-on" : ""}" data-ii-act="calendar-view" data-view="${k}" aria-pressed="${calView === k}">${lbl}</button>`).join("")}</div>
+      <div class="ii-cal-nav"><button type="button" class="ii-btn" data-ii-act="calendar-prev" aria-label="Previous period">‹ PREV</button><button type="button" class="ii-btn" data-ii-act="calendar-today">TODAY</button><button type="button" class="ii-btn" data-ii-act="calendar-next" aria-label="Next period">NEXT ›</button></div>
+      <label class="ii-cal-date"><span>JUMP TO DATE (${calView === "week" ? "WEEK" : "MONTH"})</span><input type="date" data-ii-cal-date value="${esc(calView === "week" ? ws : `${calMonth}-01`)}" /></label>
+    </div>`;
+    let body = "";
+    if (loading || (!data && !err)) {
+      body = empty("LOADING MILESTONE CALENDAR…", "Reading dated opening, closing, filing, listing and withdrawal records from the loaded window.");
+    } else if (err) {
+      body = empty("MILESTONE CALENDAR UNAVAILABLE", esc(err), `<div class="ii-actions"><button type="button" class="ii-btn" data-ii-act="calendar-retry">TRY AGAIN</button></div>`);
+    } else if (calView === "month") {
+      const gridEvents = events.map((e: any) => ({ date: e.date, type: e.type, label: CAL_TYPE_LABEL[e.type] || e.label, dealId: e.dealId, dealName: e.dealName }));
+      body = `${monthGridHtml(calMonth, gridEvents)}${events.length ? `<p class="ii-muted">Short labels in cells: Open / Close = issue opening and closing, File = registration statement (DRHP equivalent for US), List = listing or expected listing, Wdrn = withdrawn. Tap an event to open the IPO profile; use List or Week for full labels.</p>` : empty("NO MILESTONE EVENTS IN THIS PERIOD", "No dated IPO milestone is in the loaded window for this month. Try the previous or next month.")}`;
+    } else if (calView === "week") {
+      body = `<div class="ii-cal-week">${Array.from({ length: 7 }, (_, i) => {
+        const iso = addDays(ws, i);
+        const evs = events.filter((e: any) => e.date === iso);
+        const wd = new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+        return `<div class="ii-cal-wday${iso === todayStr() ? " is-today" : ""}"><div class="ii-cal-wdate"><b>${esc(iso)}</b><span>${esc(wd)}</span></div><div class="ii-cal-wevents">${evs.length ? evs.map(evBtn).join("") : `<span class="ii-muted">No milestone events</span>`}</div></div>`;
+      }).join("")}</div>`;
+    } else {
+      body = events.length ? `<div class="ii-cal-list">${events.map(evBtn).join("")}</div>` : empty("NO MILESTONE EVENTS IN THIS PERIOD", "No dated IPO milestone is in the loaded window for this month. Try the previous or next month.");
+    }
+    const cnt = (data && data.counts) || {};
+    host.innerHTML = `
+      ${controls}
+      <div class="ii-result-head"><b>${esc(title)} · ${events.length} EVENT${events.length === 1 ? "" : "S"}</b><span>${["opening", "closing", "filing", "listing", "withdrawn"].map((k) => `${k}: ${cnt[k] ?? 0}`).join(" · ")}</span></div>
+      ${body}
+      <div class="ii-card" style="margin-top:10px">${cardHead("Calendar coverage and limits", "HONEST LIMITS", "amber")}
+        <ul class="ii-list">${((data && data.notes) || ["Events are built from dated deal records in the loaded window (about two months back and two months ahead, plus open and forthcoming NSE issues)."]).map((n: string) => `<li>${esc(n)}</li>`).join("")}</ul>
+        <p class="ii-muted"><b>Not published in the connected feeds (never invented):</b> ${((data && data.unavailableTypes) || []).map((x: any) => `${esc(x.label)} — ${esc(x.note)}`).join(" ") || "Allotment, refund and demat dates."}</p>
+        <div class="ii-sources">${((data && data.sources) || []).map((x: any) => `<span>${esc(x.name)} · ${esc(x.status || "")}${x.fetchedAt ? ` · ${esc(fmtTime(x.fetchedAt))}` : ""}${x.period ? ` · ${esc(x.period)}` : ""}</span>`).join("")}</div>
+      </div>`;
+  };
+
   /* ---------------- COMPARE LAB ---------------- */
   const ensureCompare = () => {
     if (tab !== "compare" || !compareIds.length) return;
@@ -805,19 +1292,77 @@ export function mountIpoIntelligence(root: ParentNode): void {
     }
     ensureCompare();
     const profiles = ids.map((id) => compareData.get(id) || profileCache.get(id)).filter(Boolean) as Profile[];
-    const names = ids.map((id) => {
-      const p = profiles.find((x) => x.deal.id === id);
+    const cf = compareFilter;
+    const included = profiles.filter((p) => {
+      const d = p.deal;
+      if (cf.country !== "all" && String(d.countryIso || "") !== cf.country) return false;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(cf.from) && String(d.eventDate || "") < cf.from) return false;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(cf.to) && String(d.eventDate || "") > cf.to) return false;
+      return true;
+    });
+    const showIds = included.map((p) => p.deal.id);
+    const names = showIds.map((id) => {
+      const p = included.find((x) => x.deal.id === id);
       return p ? p.deal.name : id;
     });
-    const row = (label: string, fn: (p: Profile) => string) => `<tr><td>${esc(label)}</td>${ids.map((id) => {
-      const p = profiles.find((x) => x.deal.id === id);
+    const row = (label: string, fn: (p: Profile) => string) => `<tr><td>${esc(label)}</td>${showIds.map((id) => {
+      const p = included.find((x) => x.deal.id === id);
       return `<td>${p ? fn(p) : "<i>Loading…</i>"}</td>`;
     }).join("")}</tr>`;
     const money = (v: any, cur: string) => (v && v.value != null ? esc(fmtMoney(v.value, cur)) : "—");
     const subCell = (p: Profile) => (p.subscription && p.subscription.available ? `${esc(fmtNum(p.subscription.total))}×` : "—");
     const perfOf = (p: Profile) => { const ex = extraCache.get(`${p.deal.id}:performance`); return (ex && ex.performance) || p.performance || {}; };
+    const METRICS: { key: string; label: string; kind: "money" | "multiple" | "percent" }[] = [
+      { key: "issueSize", label: "Issue size", kind: "money" },
+      { key: "priceBand", label: "Price band midpoint", kind: "money" },
+      { key: "subscription", label: "Subscription multiple", kind: "multiple" },
+      { key: "pe", label: "P/E at issue", kind: "multiple" },
+      { key: "listingGain", label: "Listing gain/loss (vs issue)", kind: "percent" },
+      { key: "sinceIssue", label: "Post-listing return (since issue)", kind: "percent" },
+    ];
+    const metric = METRICS.find((m) => m.key === compareMetric) || METRICS[0];
+    const rawOf = (p: Profile): { value: number | null; currency: string; note: string } => {
+      const d = p.deal;
+      if (metric.key === "issueSize") return { value: d.offerValue != null ? Number(d.offerValue) : null, currency: d.currency || "", note: "Issue size is not published." };
+      if (metric.key === "priceBand") return { value: d.priceMid != null ? Number(d.priceMid) : null, currency: d.currency || "", note: "Price band is not announced." };
+      if (metric.key === "subscription") return { value: p.subscription && p.subscription.available && p.subscription.total != null ? Number(p.subscription.total) : null, currency: "", note: "No subscription figure from the connected feed." };
+      if (metric.key === "pe") return { value: p.valuation && p.valuation.peAtIssue && p.valuation.peAtIssue.value != null ? Number(p.valuation.peAtIssue.value) : null, currency: "", note: "P/E at issue is not available." };
+      const pf = perfOf(p);
+      if (!pf.available) return { value: null, currency: "", note: "Not listed, or no price data yet." };
+      if (metric.key === "listingGain") return { value: pf.listingGainPct != null ? Number(pf.listingGainPct) : null, currency: "", note: "Listing gain/loss is not available." };
+      return { value: pf.sinceListingPct != null ? Number(pf.sinceListingPct) : null, currency: "", note: "Post-listing return is not available." };
+    };
+    const baseCur = metric.kind === "money" ? (included.map(rawOf).find((x) => x.value != null) || { currency: "" }).currency : "";
+    const compared = included.map((p) => {
+      const r = rawOf(p);
+      let reason = "";
+      if (r.value == null) reason = r.note;
+      else if (metric.kind === "money" && r.currency !== baseCur) reason = `different reporting currency (${r.currency || "unknown"}); only ${baseCur || "same-currency"} IPOs are compared for this metric`;
+      let label = "";
+      if (r.value != null) {
+        if (metric.kind === "money") label = `${fmtMoney(r.value, r.currency)} ${r.currency || ""}`.trim();
+        else if (metric.kind === "multiple") label = `${fmtNum(r.value)}×`;
+        else label = signed(r.value);
+      }
+      return { p, value: reason ? null : r.value, label, reason };
+    });
+    const chartRows = compared.filter((x) => x.value != null);
+    const excludedRows = compared.filter((x) => x.value == null);
+    const maxAbs = Math.max(...chartRows.map((x) => Math.abs(Number(x.value))), 0) || 1;
+    const compareChart = `<div class="ii-card">${cardHead("IPO comparison chart", `${metric.label.toUpperCase()} · ${chartRows.length} COMPARED`)}
+      <div class="ii-cbars">${chartRows.length ? chartRows.map((x) => `<div class="ii-cbar"><div class="ii-cbar-head"><b>${esc(x.p.deal.name)}</b><span>${esc(x.label)}${x.p.deal.offerValueEstimated && metric.key === "issueSize" ? " *" : ""}</span></div><div class="ii-cbar-track"><i class="${Number(x.value) < 0 ? "neg" : ""}" style="width:${Math.max(2, (Math.abs(Number(x.value)) / maxAbs) * 100).toFixed(1)}%"></i></div><span class="ii-cbar-sub">${esc(x.p.deal.ticker || "—")} · ${esc(x.p.deal.exchange || "—")} · ${esc(x.p.deal.country || "—")}</span></div>`).join("") : `<p class="ii-muted">No included IPO has a compatible value for this metric.</p>`}</div>
+      ${excludedRows.length ? `<p class="ii-muted"><b>Excluded from this metric (not compatible):</b> ${excludedRows.map((x) => `${esc(x.p.deal.name)} — ${esc(String(x.reason).replace(/\.$/, ""))}`).join("; ")}.</p>` : ""}
+      <p class="ii-muted">Only compatible data is compared: money and valuation metrics compare IPOs in the same reporting currency; subscription multiples use the NSE snapshot where published; listing gains and post-listing returns use delayed daily prices for listed IPOs only.${metric.kind === "money" ? ` Reporting currency shown: ${esc(baseCur || "n/a")}.` : ""} Date and category filters use the IPO event date and country in the deal feed.</p>
+    </div>`;
+    const compareForm = `<form class="ii-filters" data-ii-compare-form novalidate>
+      <label><span>CATEGORY (COUNTRY)</span><select data-ii-cf="country"><option value="all"${cf.country === "all" ? " selected" : ""}>All categories</option><option value="USA"${cf.country === "USA" ? " selected" : ""}>United States · Mainboard</option><option value="IND"${cf.country === "IND" ? " selected" : ""}>India · NSE Mainboard</option></select></label>
+      <label><span>IPO EVENT DATE FROM</span><input type="date" data-ii-cf="from" value="${esc(cf.from)}" /></label>
+      <label><span>IPO EVENT DATE TO</span><input type="date" data-ii-cf="to" value="${esc(cf.to)}" /></label>
+      <label><span>COMPARISON CHART METRIC</span><select data-ii-cf="metric">${METRICS.map((m) => `<option value="${m.key}"${m.key === metric.key ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select></label>
+      <div class="ii-filter-actions"><button type="submit" class="ii-btn ii-btn-primary">APPLY</button><button type="button" class="ii-btn" data-ii-act="compare-reset">RESET</button></div>
+    </form>`;
     const table = `
-      <div class="ii-table-wrap"><table class="ii-table ii-compare"><thead><tr><th>Measure</th>${ids.map((id) => `<th>${esc(names[ids.indexOf(id)] || id)} <button type="button" class="ii-mini" data-ii-act="compare-remove" data-id="${esc(id)}">REMOVE</button></th>`).join("")}</tr></thead><tbody>
+      <div class="ii-table-wrap"><table class="ii-table ii-compare"><thead><tr><th>Measure</th>${showIds.map((id) => `<th>${esc(names[showIds.indexOf(id)] || id)} <button type="button" class="ii-mini" data-ii-act="compare-remove" data-id="${esc(id)}">REMOVE</button></th>`).join("")}</tr></thead><tbody>
         ${row("Stage", (p) => esc(p.deal.stageLabel))}
         ${row("Exchange · country", (p) => esc(`${p.deal.exchange || "—"} · ${p.deal.country || "—"}`))}
         ${row("Price band", (p) => esc(p.deal.priceText || "Not announced"))}
@@ -842,7 +1387,10 @@ export function mountIpoIntelligence(root: ParentNode): void {
         ${row("Intelligence score (scored components)", (p) => (p.score && p.score.overall != null ? `${esc(String(p.score.overall))} / 100 · ${esc(String(p.score.completeness))}% data` : "Not scored"))}
       </tbody></table></div>`;
     host.innerHTML = `
-      <div class="ii-card">${cardHead("IPO COMPARISON LAB", `${ids.length} SELECTED`)}<p class="ii-muted">Values are shown as reported by each source in its own reporting currency. Comparisons across currencies are not converted. “—” means not published by the connected sources. Subscription is a delayed NSE snapshot. Listing returns use delayed daily data. Source and as-of times are in each IPO profile.</p>${table}<p class="ii-muted">* Issue size estimated by the feed from shares × price band high.</p>${compareLoading ? `<p class="ii-muted">Loading missing profiles…</p>` : ""}</div>
+      ${compareForm}
+      <div class="ii-result-head"><b>${included.length} OF ${ids.length} SELECTED IPO${ids.length === 1 ? "" : "S"} INCLUDED</b><span>${esc(cf.country === "all" ? "All categories" : cf.country === "USA" ? "United States" : "India")}${cf.from || cf.to ? ` · ${esc(cf.from || "…")} → ${esc(cf.to || "…")}` : ""}</span></div>
+      ${compareChart}
+      ${included.length ? `<div class="ii-card">${cardHead("IPO COMPARISON LAB", `${showIds.length} OF ${ids.length} INCLUDED`)}<p class="ii-muted">Values are shown as reported by each source in its own reporting currency. Comparisons across currencies are not converted. “—” means not published by the connected sources. Subscription is a delayed NSE snapshot. Listing returns use delayed daily data. Source and as-of times are in each IPO profile.</p>${table}<p class="ii-muted">* Issue size estimated by the feed from shares × price band high.</p>${compareLoading ? `<p class="ii-muted">Loading missing profiles…</p>` : ""}</div>` : empty("NO IPOS IN THE COMPARE LAB MATCH THESE FILTERS", "Change the category or IPO event date filters, or reset them. IPOs that do not match the selected category or date range are not compared.", `<div class="ii-actions"><button type="button" class="ii-btn" data-ii-act="compare-reset">RESET FILTERS</button><button type="button" class="ii-btn" data-ii-act="tab" data-tab="radar">OPEN MARKET RADAR</button></div>`)}
       <p class="ii-msg" data-ii-msg aria-live="polite">${esc(msg)}</p>`;
   };
 
@@ -900,6 +1448,8 @@ export function mountIpoIntelligence(root: ParentNode): void {
     if (tab === "radar") renderRadar();
     else if (tab === "search") renderSearch();
     else if (tab === "profile") renderProfilePane();
+    else if (tab === "lifecycle") renderLifecycle();
+    else if (tab === "calendar") renderCalendar();
     else if (tab === "fundamentals") renderFundamentals();
     else if (tab === "subscription") renderSubscription();
     else if (tab === "ownership") renderOwnership();
@@ -917,7 +1467,8 @@ export function mountIpoIntelligence(root: ParentNode): void {
     tabs.forEach((t) => t.setAttribute("aria-selected", String(t.dataset.iiTab === name)));
     $$<HTMLElement>("[data-ii-pane]").forEach((p) => (p.hidden = p.dataset.iiPane !== name));
     msg = "";
-    renderTab();
+    if (name === "calendar") void loadCalendar();
+    else renderTab();
   };
 
   tabs.forEach((t) => t.addEventListener("click", () => setTab(t.dataset.iiTab || "radar")));
@@ -1016,7 +1567,96 @@ export function mountIpoIntelligence(root: ParentNode): void {
       bookmarks = bookmarks.filter((_, i) => i !== Number(el.dataset.idx));
       saveStore(K.bookmarks, bookmarks);
       renderWorkspace();
+    } else if (act === "sub-series-toggle") {
+      const k = el.dataset.series || "";
+      if (k) {
+        subSeriesOn[k] = !(subSeriesOn[k] !== false);
+        renderTab();
+      }
+    } else if (act === "perf-range") {
+      perfRange = el.dataset.range || "ALL";
+      renderTab();
+    } else if (act === "perf-bench-toggle") {
+      perfShowBenchmark = !perfShowBenchmark;
+      renderTab();
+    } else if (act === "lifecycle-refresh") {
+      extraCache.delete(`${id}:lifecycle`);
+      extraErrors.delete(`${id}:lifecycle`);
+      ensureExtra(id, "lifecycle");
+      renderTab();
+    } else if (act === "calendar-view") {
+      calView = el.dataset.view === "week" ? "week" : el.dataset.view === "list" ? "list" : "month";
+      calError = "";
+      void loadCalendar();
+    } else if (act === "calendar-prev" || act === "calendar-next") {
+      const dir = act === "calendar-prev" ? -1 : 1;
+      if (calView === "week") calAnchor = addDays(calAnchor, dir * 7);
+      else {
+        calMonth = monthAdd(calMonth, dir);
+        calAnchor = `${calMonth}-01`;
+      }
+      calError = "";
+      void loadCalendar();
+    } else if (act === "calendar-today") {
+      calAnchor = todayStr();
+      calMonth = calAnchor.slice(0, 7);
+      calError = "";
+      void loadCalendar();
+    } else if (act === "calendar-retry") {
+      calError = "";
+      void loadCalendar();
+    } else if (act === "compare-reset") {
+      compareFilter = { from: "", to: "", country: "all" };
+      renderCompare();
     }
+  });
+
+  section.addEventListener("change", (ev) => {
+    const input = ev.target as HTMLInputElement;
+    if (input.matches("[data-ii-cal-date]") && input.value) {
+      calAnchor = input.value;
+      calMonth = input.value.slice(0, 7);
+      calError = "";
+      void loadCalendar();
+    }
+  });
+
+  const showChartTip = (ev: PointerEvent) => {
+    const host = (ev.target as HTMLElement).closest<HTMLElement>("[data-chart-id]");
+    if (!host) return;
+    const model = chartModels.get(host.dataset.chartId || "");
+    const svg = host.querySelector("svg");
+    const tip = host.querySelector<HTMLElement>(".ii-chart-tip");
+    if (!model || !svg || !tip || !model.cols.length) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const frac = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+    const vbX = frac * model.W;
+    let best = model.cols[0];
+    let bestD = Infinity;
+    for (const c of model.cols) {
+      const d = Math.abs(c.x - vbX);
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    tip.innerHTML = model.tip(best);
+    tip.hidden = false;
+    const pct = Math.min(88, Math.max(12, (best.x / model.W) * 100));
+    tip.style.left = `${pct}%`;
+    tip.style.right = "auto";
+    tip.style.transform = pct > 60 ? "translateX(-85%)" : pct < 30 ? "translateX(-15%)" : "translateX(-50%)";
+  };
+  section.addEventListener("pointermove", showChartTip);
+  section.addEventListener("pointerdown", showChartTip);
+  section.addEventListener("pointerout", (ev) => {
+    const from = (ev.target as HTMLElement).closest<HTMLElement>("[data-chart-id]");
+    if (!from) return;
+    const to = ev.relatedTarget as Node | null;
+    if (to && from.contains(to)) return;
+    const tip = from.querySelector<HTMLElement>(".ii-chart-tip");
+    if (tip) tip.hidden = true;
   });
 
   section.addEventListener("submit", (ev) => {
@@ -1044,6 +1684,12 @@ export function mountIpoIntelligence(root: ParentNode): void {
       saveStore(K.notes, notes);
       msg = "Note saved on this device.";
       renderWorkspace();
+    } else if (form.matches("[data-ii-compare-form]")) {
+      ev.preventDefault();
+      const f = (name: string) => (form.querySelector(`[data-ii-cf="${name}"]`) as HTMLInputElement | HTMLSelectElement | null)?.value ?? "";
+      compareFilter = { from: f("from"), to: f("to"), country: f("country") || "all" };
+      compareMetric = f("metric") || "issueSize";
+      renderCompare();
     } else if (form.matches("[data-ii-tag-form]")) {
       ev.preventDefault();
       const input = form.querySelector<HTMLInputElement>("[data-ii-tag-text]");

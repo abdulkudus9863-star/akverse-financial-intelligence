@@ -471,6 +471,99 @@ test("retrieval-based IPO analyst answers from loaded data with citations and na
   assert.equal(noQ.res.status, 400);
 });
 
+/* ---------- IPO lifecycle, calendar and chart data ---------- */
+
+test("IPO lifecycle has 12 ordered milestones with honest statuses, sources and progress", async () => {
+  const us = await call("/api/ipo-intel?view=lifecycle&id=us-9001");
+  assert.equal(us.res.status, 200);
+  assert.equal(us.body.status, "connected");
+  assert.equal(us.body.writes, 0);
+  const ms = us.body.lifecycle.milestones;
+  assert.equal(ms.length, 12);
+  assert.deepEqual(ms.map((m) => m.key), ["announcement", "drhp", "regulatory", "rhp", "priceBand", "open", "subscription", "close", "allotment", "refund", "demat", "listing"]);
+  const byKey = (k) => ms.find((m) => m.key === k);
+  for (const m of ms) {
+    assert.ok(m.name && m.status && m.description && m.source && m.updatedAt, "milestone has full fields");
+    assert.ok(["completed", "upcoming", "delayed", "cancelled", "unavailable"].includes(m.status), "known status");
+  }
+  assert.equal(byKey("announcement").status, "unavailable", "announcement date is not invented");
+  assert.equal(byKey("drhp").date, "2026-11-01");
+  assert.equal(byKey("drhp").status, "completed");
+  assert.equal(byKey("rhp").date, "2026-12-01", "424B prospectus date from EDGAR");
+  assert.equal(byKey("listing").date, LIST_DATE);
+  assert.equal(byKey("listing").status, "completed");
+  assert.equal(byKey("subscription").status, "unavailable", "US listings have no subscription feed");
+  for (const k of ["allotment", "refund", "demat"]) assert.equal(byKey(k).status, "unavailable", `${k} is not published in the feed`);
+  assert.equal(us.body.lifecycle.progress.total, 12);
+  assert.equal(us.body.lifecycle.progress.currentStage.key, "listing");
+  assert.ok(us.body.lifecycle.progress.completed >= 4);
+  assert.match(us.body.lifecycle.progress.note, /does not follow an identical regulatory sequence/i);
+
+  const ind = await call("/api/ipo-intel?view=lifecycle&id=in-ATOM");
+  assert.equal(ind.res.status, 200);
+  assert.equal(ind.body.writes, 0);
+  const im = (k) => ind.body.lifecycle.milestones.find((m) => m.key === k);
+  assert.equal(im("open").date, TODAY);
+  assert.equal(im("open").status, "completed");
+  assert.equal(im("close").status, "upcoming");
+  assert.equal(im("subscription").status, "completed");
+  assert.equal(im("subscription").date, "2026-12-17", "latest stored snapshot date");
+  assert.match(im("subscription").description, /2\.21×/);
+  assert.equal(im("listing").status, "unavailable", "NSE feed has no listing date");
+  assert.equal(ind.body.lifecycle.progress.currentStage.key, "subscription");
+  assert.equal(ind.body.lifecycle.sources.every((s) => s.name), true);
+});
+
+test("IPO milestone calendar lists dated events by month and range without inventing dates", async () => {
+  const month = await call(`/api/ipo-intel?view=calendar&month=${CUR_MONTH}`);
+  assert.equal(month.res.status, 200);
+  assert.equal(month.body.status, "connected");
+  assert.equal(month.body.writes, 0);
+  const atomOpen = month.body.events.find((e) => e.dealId === "in-ATOM" && e.type === "opening");
+  assert.ok(atomOpen, "opening event present");
+  assert.equal(atomOpen.date, TODAY);
+  assert.equal(atomOpen.status, "completed");
+  const atomClose = month.body.events.find((e) => e.dealId === "in-ATOM" && e.type === "closing");
+  assert.ok(atomClose && atomClose.status === "scheduled", "future close is scheduled");
+  const usListing = month.body.events.find((e) => e.dealId === "us-9001" && e.type === "listing");
+  assert.ok(usListing, "US listing event present");
+  assert.equal(usListing.status, "completed");
+  assert.ok(!month.body.events.some((e) => ["allotment", "refund", "demat"].includes(e.type)), "unpublished event types are not invented");
+  assert.equal(month.body.unavailableTypes.length, 3);
+  for (const e of month.body.events) assert.ok(e.date.startsWith(CUR_MONTH));
+
+  const range = await call(`/api/ipo-intel?view=calendar&from=${TODAY}&to=${TODAY}`);
+  assert.equal(range.res.status, 200);
+  assert.ok(range.body.events.length >= 2);
+  assert.ok(range.body.events.every((e) => e.date === TODAY));
+  const bad = await call("/api/ipo-intel?view=calendar");
+  assert.equal(bad.res.status, 400);
+  const missing = await call("/api/ipo-intel?view=lifecycle&id=us-does-not-exist");
+  assert.equal(missing.body.status, "not-found");
+});
+
+test("performance chart data separates issue price, listing-day range, daily closes and benchmark", async () => {
+  const perf = await call("/api/ipo-intel?view=performance&id=us-9001");
+  assert.equal(perf.res.status, 200);
+  const pf = perf.body.performance;
+  assert.equal(pf.issuePriceStatus, "official-published-band-midpoint");
+  assert.equal(pf.listingHigh, 23, "listing-day high from daily bar");
+  assert.equal(pf.listingLow, 21, "listing-day low from daily bar");
+  assert.equal(pf.listingGainAbs, 0, "22 to 22");
+  assert.equal(pf.sinceListingAbs, 4, "22 to 26");
+  assert.equal(pf.sinceListingPriceAbs, 4, "22 to 26 from listing close");
+  assert.equal(pf.listingDayRange, 2);
+  assert.ok(pf.series.every((b) => "t" in b && "c" in b && "h" in b && "l" in b));
+  assert.ok(Array.isArray(pf.benchmark.series) && pf.benchmark.series.length >= 2, "benchmark series for chart comparison");
+  assert.ok(pf.benchmark.returnPct != null);
+  assert.ok(pf.priceKinds.issuePrice && pf.priceKinds.listingPrice && pf.priceKinds.marketPrices);
+
+  const sub = await call("/api/ipo-intel?view=subscription&id=in-ATOM");
+  assert.equal(sub.body.subscription.openDate, TODAY);
+  assert.ok("day" in sub.body.subscription.history[0], "day index field present");
+  assert.match(sub.body.subscription.chartNote, /not interpolated/i);
+});
+
 /* ---------- validation ---------- */
 
 test("IPO Intelligence API rejects unknown views, missing ids and non-GET methods", async () => {
@@ -484,6 +577,8 @@ test("IPO Intelligence API rejects unknown views, missing ids and non-GET method
   assert.equal(noPerfId.res.status, 400);
   const noSubId = await call("/api/ipo-intel?view=subscription");
   assert.equal(noSubId.res.status, 400);
+  const noLifeId = await call("/api/ipo-intel?view=lifecycle");
+  assert.equal(noLifeId.res.status, 400);
   const post = await worker.fetch(new Request("https://akverse.example/api/ipo-intel?view=radar", { method: "POST" }), env);
   assert.equal(post.status, 405);
   const body = await post.json();
