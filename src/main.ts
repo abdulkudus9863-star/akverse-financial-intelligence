@@ -1,5 +1,6 @@
 import "./styles.css";
 import { buildUI } from "./ui";
+import "./glass.css";
 
 const preloader = document.getElementById("preloader");
 const preloaderFill = document.getElementById("preloader-fill");
